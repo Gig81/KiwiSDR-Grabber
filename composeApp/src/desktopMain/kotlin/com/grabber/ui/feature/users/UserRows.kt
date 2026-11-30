@@ -37,8 +37,16 @@ internal fun LiveUserRow(
     val isMy = user.isMySession
     val freqKhz = user.freqHz / 1000.0
 
+    // Clic sulla riga (nome compreso): stessa frequenza e stesso modo dell'utente. La propria
+    // sessione non è cliccabile: si è già sintonizzati lì.
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GrabberShapes.control))
+            .then(
+                if (isMy) Modifier
+                else Modifier.clickable(onClickLabel = "Sintonizza come questo utente") { onTuneToUser(freqKhz, user.mode) }
+            ),
         shape = RoundedCornerShape(GrabberShapes.control),
         color = if (isMy) GrabberColors.SurfaceVariant else GrabberColors.SurfaceElevated,
         border = BorderStroke(1.dp, if (isMy) GrabberColors.Secondary else GrabberColors.Border)

@@ -10,6 +10,19 @@ import kotlin.test.assertFalse
 class KiwiProtocolTests {
 
     @Test
+    fun receiverUserModeCodesMapToTheAppModes() {
+        assertEquals(ModulationMode.USB, ModulationMode.fromKiwiCode("usb"))
+        assertEquals(ModulationMode.USB, ModulationMode.fromKiwiCode("usn"))
+        assertEquals(ModulationMode.LSB, ModulationMode.fromKiwiCode("LSN"))
+        assertEquals(ModulationMode.CW, ModulationMode.fromKiwiCode("cwn"))
+        assertEquals(ModulationMode.NFM, ModulationMode.fromKiwiCode("nbfm"))
+        assertEquals(ModulationMode.NFM, ModulationMode.fromKiwiCode("nnfm"))
+        assertEquals(ModulationMode.AM, ModulationMode.fromKiwiCode("sam"))
+        assertEquals(ModulationMode.AM, ModulationMode.fromKiwiCode("drm"))
+        assertEquals(null, ModulationMode.fromKiwiCode("iq"))
+    }
+
+    @Test
     fun alphanumericCredentialsAreSentUnchanged() {
         assertEquals("SET auth t=kiwi p=Secret123", KiwiProtocol.auth("Secret123"))
         assertEquals("SET ident_user=IK7ABC", KiwiProtocol.identUser("IK7ABC"))

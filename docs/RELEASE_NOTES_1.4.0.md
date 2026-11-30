@@ -1,6 +1,6 @@
 # KiwiSDR Grabber & Station Recorder 1.4.0
 
-**Stato: bozza / in preparazione.**
+**Stato: pubblicata il 30 novembre 2026.**
 
 **[Italiano](#italiano) | [English](#english)**
 
@@ -19,14 +19,23 @@ La versione 1.4.0 introduce la decodifica dei **modi digitali** sul desktop Wind
 - **Notifiche Telegram dei decoder** con parole chiave dedicate (Impostazioni avanzate → Telegram), al massimo una ogni 30 secondi per parola e senza duplicati dello stesso messaggio NAVTEX.
 - Indicatori `DEC` (decoder attivo) e `AFC` (correzione appena applicata) sul display del VFO; lo spettro mostra la banda passante reale del canale.
 - Avvio di un decoder ferma una scansione in corso e viceversa; dopo una caduta di rete il decoder del server riparte con la sessione.
+- **Avvio senza cambio di frequenza:** "Avvia" fa partire il decoder sulla frequenza corrente (adattando solo modo e banda passante se serve); per andare su una frequenza nota si usa "Sintonizza".
+- **Uscite dei decoder:** tabelle FT8/FT4 e WSPR ordinabili per colonna e tempo al prossimo ciclo; zoom delle immagini fax e SSTV; "Allinea" per il margine del fax; "Reset" per l'SSTV con modo e ID FSK sempre visibili; messaggi HFDL raggruppati (verso, volo, posizione) e posizione approssimata del ricevitore; attività ALE indicata.
+- **Decoder RTTY, NAVTEX e DSC:** scope mark/space negli indicatori; RTTY con la tabella dei segni "US-TTY" o "ITA2 internazionale" (quest'ultima predefinita nel preset Meteo DWD).
+- **Riconoscimento più preciso:** SSTV dall'intestazione VIS, FT8/FT4/WSPR anche dal sincronismo con i cicli UTC, velocità FSK stimata, conferma con il decoder in prova per RTTY, NAVTEX e DSC; l'avvio dal suggerimento applica i parametri stimati.
+- **Raster AM dell'AFC:** in AM la portante si aggancia al canale (9/10 kHz onde medie, 5 kHz onde corte); predefinito "AM auto", per banda.
+- **Squelch RF per i decoder CW, RTTY, NAVTEX e DSC** (casella nei parametri del modo, spenta di default): decodifica solo con il segnale sopra la soglia dello squelch, così il rumore non produce testo.
 - Tutte le nuove funzioni richiedono l'attivazione della licenza.
+- **Correzione:** un clic sul waterfall o sul righello delle frequenze riportava la sintonia sulla banda della prima visualizzazione (per esempio la CB) anche dopo aver cambiato banda.
+- **Correzione:** con "Insegui VFO" spento, digitando una frequenza su un'altra banda il waterfall restava sulla banda precedente; ora si ricentra quando la frequenza esce dall'intervallo mostrato.
+- **Utenti connessi:** un clic sulla riga di un utente sintonizza la sua frequenza e il suo modo; i modi del server come `usn`, `cwn`, `nbfm` o `sam` vengono ricondotti a USB, CW, NFM e AM (prima restava il modo corrente); su Android la stessa correzione vale per il tocco sulla frequenza dell'utente.
 
 ### Compatibilità e aggiornamento
 
 - Sistemi supportati: Windows 10/11 a 64 bit (desktop); Android 10 o successivo per l'app di ascolto, che in questa versione non ha i modi digitali.
 - **Frequenza in CW (Windows e Android):** la frequenza mostrata in CW è ora quella del segnale (portante + centro della banda passante), come nel client web KiwiSDR: a parità di frequenza il tono si sente a 500 Hz. Le etichette DX del ricevitore e la sintonia dagli utenti connessi diventano corrette; i **preferiti CW salvati in precedenza** restano numericamente invariati e risultano spostati di 500 Hz: se servono, correggili aggiungendo 0,5 kHz.
 - I decoder del server richiedono che il ricevitore permetta le connessioni delle app (`ext_api_nchans`): con audio e waterfall aperti l'app usa tre connessioni. Se il ricevitore rifiuta il decoder, la scheda lo spiega e propone "Libera una connessione" (chiude il waterfall e riprova). FT8, FT4 e SSTV richiedono un ricevitore in modalità 12 kHz.
-- Le impostazioni esistenti restano valide: le nuove preferenze hanno valori predefiniti.
+- Le impostazioni esistenti restano valide: le nuove preferenze hanno valori predefiniti. Se avevi già scelto il preset RTTY "Meteo DWD", riselezionalo (o scegli "ITA2 internazionale") per avere i segni corretti dei bollettini.
 
 ### File della release
 
@@ -57,14 +66,23 @@ Version 1.4.0 adds **digital mode decoding** to the Windows desktop app: the dec
 - **Decoder Telegram notifications** with dedicated keywords (Advanced settings → Telegram), at most one every 30 seconds per keyword and no duplicates of the same NAVTEX message.
 - `DEC` (decoder running) and `AFC` (correction just applied) indicators on the VFO display; the spectrum shows the actual channel passband.
 - Starting a decoder stops a running scan and vice versa; after a network drop the server decoder restarts with the session.
+- **Starting without retuning:** "Start" runs the decoder on the current frequency (only adjusting mode and passband when needed); use "Tune" to go to a known frequency.
+- **Decoder output:** sortable FT8/FT4 and WSPR tables and time to the next cycle; zoom for fax and SSTV images; "Align" for the fax margin; "Reset" for SSTV with mode and FSK ID always shown; grouped HFDL messages (direction, flight, position) and approximate receiver position; ALE activity shown.
+- **RTTY, NAVTEX and DSC decoders:** mark/space scope in the indicators; RTTY with the "US-TTY" or "ITA2 internazionale" (international) character table, the latter by default in the DWD weather preset.
+- **More accurate recognition:** SSTV from the VIS header, FT8/FT4/WSPR also from timing against the UTC cycles, estimated FSK speed, confirmation by a trial decoder for RTTY, NAVTEX and DSC; starting from the suggestion applies the estimated parameters.
+- **AM raster for AFC:** in AM the carrier snaps to the channel (9/10 kHz medium wave, 5 kHz short wave); default "AM auto", by band.
+- **RF squelch for the CW, RTTY, NAVTEX and DSC decoders** (box in the mode parameters, off by default): decoding only runs while the signal is above the squelch threshold, so noise produces no text.
 - All new features require license activation.
+- **Fix:** clicking the waterfall or the frequency ruler tuned back to the band shown first (for example CB) even after changing band.
+- **Fix:** with "Follow VFO" off, typing a frequency on another band left the waterfall on the previous band; it now recentres when the frequency leaves the shown range.
+- **Connected users:** clicking a user's row tunes to their frequency and mode; server modes such as `usn`, `cwn`, `nbfm` or `sam` map to USB, CW, NFM and AM (the current mode used to be kept); on Android the same fix applies when tapping a user's frequency.
 
 ### Compatibility and upgrade
 
 - Supported systems: 64-bit Windows 10/11 (desktop); Android 10 or later for the listening app, which does not include digital modes in this version.
 - **CW frequency (Windows and Android):** the frequency shown in CW is now the signal frequency (carrier + passband center), as in the KiwiSDR web client: for the same frequency the tone is heard at 500 Hz. Receiver DX labels and tuning from connected users become correct; **previously saved CW favorites** keep their numbers and are therefore 500 Hz off: if needed, fix them by adding 0.5 kHz.
 - Server decoders require the receiver to allow app connections (`ext_api_nchans`): with audio and waterfall open the app uses three connections. If the receiver refuses the decoder, the tab explains it and offers "Free a connection" (closes the waterfall and retries). FT8, FT4 and SSTV need a receiver in 12 kHz mode.
-- Existing settings remain valid: new preferences have default values.
+- Existing settings remain valid: new preferences have default values. If you had already chosen the "Meteo DWD" RTTY preset, select it again (or choose "ITA2 internazionale") to get the correct bulletin symbols.
 
 ### Release files
 

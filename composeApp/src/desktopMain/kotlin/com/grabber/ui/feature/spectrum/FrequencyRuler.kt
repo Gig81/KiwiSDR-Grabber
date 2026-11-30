@@ -262,6 +262,9 @@ internal fun FrequencyRulerView(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val currentOnTune by rememberUpdatedState(onTune)
+    // Letti dal gestore pointerInput(Unit), che altrimenti userebbe lo span della prima composizione.
+    val currentStartKhz by rememberUpdatedState(startFreqKhz)
+    val currentSpanKhz by rememberUpdatedState(spanKhz)
 
     val tickInfo = remember(startFreqKhz, stopFreqKhz, spanKhz) {
         if (spanKhz > 0) computeFrequencyTicks(startFreqKhz, stopFreqKhz, spanKhz) else null
@@ -307,9 +310,9 @@ internal fun FrequencyRulerView(
             .border(1.dp, DisplayColors.Border, RoundedCornerShape(2.dp))
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    if (spanKhz > 0 && size.width > 0) {
+                    if (currentSpanKhz > 0 && size.width > 0) {
                         val fraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        val tunedKhz = startFreqKhz + (fraction * spanKhz)
+                        val tunedKhz = currentStartKhz + (fraction * currentSpanKhz)
                         currentOnTune(tunedKhz)
                     }
                 }

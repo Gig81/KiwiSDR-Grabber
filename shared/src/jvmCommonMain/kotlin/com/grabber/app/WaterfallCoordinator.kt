@@ -82,8 +82,18 @@ internal class WaterfallCoordinator(
     /** Chiude il socket per una disconnessione della sessione audio; verrà riaperto alla riconnessione. */
     fun closeSocket() = waterfallClient.disconnect()
 
+    /**
+     * Con l'inseguimento attivo il waterfall si ricentra a ogni sintonia; senza, solo quando la nuova
+     * frequenza esce dall'intervallo mostrato (es. frequenza digitata su un'altra banda), così il
+     * waterfall non resta sulla banda precedente.
+     */
     fun followTuning(frequencyKhz: Double) {
-        if (_autoFollow.value) waterfallClient.setCenterFrequency(frequencyKhz)
+        val visible = WaterfallClient.isVisible(
+            frequencyKhz,
+            waterfallClient.currentZoom.value,
+            waterfallClient.centerFrequencyKhz.value
+        )
+        if (_autoFollow.value || !visible) waterfallClient.setCenterFrequency(frequencyKhz)
     }
 
     fun setZoom(zoom: Int) {

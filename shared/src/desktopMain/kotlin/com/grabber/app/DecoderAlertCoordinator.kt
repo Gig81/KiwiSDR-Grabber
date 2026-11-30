@@ -52,7 +52,7 @@ class DecoderAlertRules(private val minIntervalMs: Long = MIN_INTERVAL_MS) {
 }
 
 /**
- * Notifiche Telegram dei decoder (fase 8, decisione D7): riceve gli elementi completati dai decoder e
+ * Notifiche Telegram dei decoder (parole chiave dedicate, valide per tutti i modi testuali): riceve gli elementi completati dai decoder e
  * invia un messaggio con modo, frequenza, ora UTC e testo quando contengono le parole chiave dedicate.
  * Riservato alla licenza come gli altri avvisi.
  */

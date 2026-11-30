@@ -66,6 +66,18 @@ class WaterfallTests {
     }
 
     @Test
+    fun visibleRangeStaysInsideTheSpectrum() {
+        // Zoom 4 (1875 kHz) centrato sulla CB: 26092,5–27967,5 kHz.
+        assertEquals(26092.5, WaterfallClient.visibleStartKhz(4, 27030.0), 0.001)
+        assertTrue(WaterfallClient.isVisible(27125.0, 4, 27030.0))
+        // 40 m fuori dall'intervallo: il waterfall deve ricentrarsi anche senza inseguimento.
+        assertTrue(!WaterfallClient.isVisible(7100.0, 4, 27030.0))
+        // Vicino ai bordi lo span resta dentro 0…30000 kHz.
+        assertEquals(0.0, WaterfallClient.visibleStartKhz(4, 100.0), 0.001)
+        assertEquals(30000.0 - 1875.0, WaterfallClient.visibleStartKhz(4, 29990.0), 0.001)
+    }
+
+    @Test
     fun testWaterfallBinaryFrameParsing() {
         val client = WaterfallClient(com.grabber.kiwi.JdkWebSocketConnector())
         client.setCenterFrequency(7100.0)

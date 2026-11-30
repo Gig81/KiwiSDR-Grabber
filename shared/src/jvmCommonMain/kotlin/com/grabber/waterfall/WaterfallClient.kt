@@ -40,6 +40,19 @@ class WaterfallClient(
             val clamped = zoom.coerceIn(0, MAX_ZOOM)
             return TOTAL_SPECTRUM_KHZ / (1 shl clamped)
         }
+
+        /** Primo kHz visibile per zoom e centro dati: lo span resta dentro 0…[TOTAL_SPECTRUM_KHZ]. */
+        fun visibleStartKhz(zoom: Int, centerKhz: Double): Double {
+            val spanKhz = calculateSpanKhz(zoom)
+            val maxStart = (TOTAL_SPECTRUM_KHZ - spanKhz).coerceAtLeast(0.0)
+            return (centerKhz - spanKhz / 2.0).coerceIn(0.0, maxStart)
+        }
+
+        /** True se [frequencyKhz] cade nell'intervallo mostrato con [zoom] e centro [centerKhz]. */
+        fun isVisible(frequencyKhz: Double, zoom: Int, centerKhz: Double): Boolean {
+            val startKhz = visibleStartKhz(zoom, centerKhz)
+            return frequencyKhz >= startKhz && frequencyKhz <= startKhz + calculateSpanKhz(zoom)
+        }
     }
 
     fun updateServer(newHost: String, newPort: Int) {
@@ -351,9 +364,7 @@ class WaterfallClient(
 
         // Calcolo span e limiti di frequenza
         val spanKhz = calculateSpanKhz(zoom)
-        val halfSpan = spanKhz / 2.0
-        val maxStart = (TOTAL_SPECTRUM_KHZ - spanKhz).coerceAtLeast(0.0)
-        val startKhz = (cf - halfSpan).coerceIn(0.0, maxStart)
+        val startKhz = visibleStartKhz(zoom, cf)
         val stopKhz = (startKhz + spanKhz).coerceAtMost(TOTAL_SPECTRUM_KHZ)
 
         val frame = WaterfallFrame(

@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Fixture: messaggi reali catturati nella fase 0 (KiwiSDR v1.902, F4KIY, 24/11/2026).
+ * Fixture: messaggi reali catturati con `ExtProbe` (KiwiSDR v1.902, F4KIY, 24/11/2026).
  * Solo dati di protocollo, nessun codice KiwiSDR.
  */
 class ExtMessageParserTests {

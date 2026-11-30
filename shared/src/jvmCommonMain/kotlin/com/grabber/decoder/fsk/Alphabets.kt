@@ -1,12 +1,16 @@
 package com.grabber.decoder.fsk
 
+import com.grabber.model.digital.Ita2Variant
+
 /**
  * Alfabeto telegrafico ITA2 (Baudot-Murray) a 5 bit, con i caratteri numerici della variante
- * statunitense US-TTY (usata dai radioamatori) o internazionale. Il codice ha il primo bit ricevuto
- * nel bit 0.
+ * statunitense US-TTY (usata dai radioamatori) o della variante internazionale ITU. Il codice ha il
+ * primo bit ricevuto nel bit 0. I codici senza segno nella variante scelta (WRU, segni nazionali) non
+ * producono caratteri.
  */
 class Ita2Decoder(
-    private val usTty: Boolean = true,
+    /** Tabella delle cifre; si può cambiare con il decoder attivo (vale dal carattere successivo). */
+    var variant: Ita2Variant = Ita2Variant.US_TTY,
     /** Torna alle lettere dopo uno spazio (unshift on space), utile con disturbi. */
     private val unshiftOnSpace: Boolean = true
 ) {
@@ -21,7 +25,7 @@ class Ita2Decoder(
         }
         val c = code and 0x1F
         if (c == SPACE && unshiftOnSpace) figures = false
-        val table = if (figures) (if (usTty) FIGS_US else FIGS_ITA2) else LETTERS
+        val table = if (figures) (if (variant == Ita2Variant.US_TTY) FIGS_US else FIGS_ITA2) else LETTERS
         return table[c].takeIf { it != '\u0000' }
     }
 

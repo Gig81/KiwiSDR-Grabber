@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.grabber.app.AmRaster
 import com.grabber.app.AutoCenterResult
 import com.grabber.app.KiwiAppController
 import com.grabber.audio.squelch.SMeterUtils
@@ -307,11 +308,13 @@ private fun ConsoleAfcRow(controller: KiwiAppController, licensed: Boolean) {
             color = GrabberColors.TextSecondary,
             maxLines = 1
         )
+        AmRasterSelector(controller, enabled = licensed)
         val current = result
         if (active && current != null) {
             val text = when (current.outcome) {
                 AutoCenterResult.Outcome.APPLIED, AutoCenterResult.Outcome.CENTERED ->
-                    current.offsetHz?.let { String.format(java.util.Locale.US, "%+.0f Hz", it) } ?: current.outcome.label
+                    (current.offsetHz?.let { String.format(java.util.Locale.US, "%+.0f Hz", it) } ?: current.outcome.label) +
+                        (current.rasterKhz?.let { " · ${it}k" } ?: "")
                 else -> current.outcome.label
             }
             val color = when (current.outcome) {
@@ -333,3 +336,54 @@ private fun ConsoleAfcRow(controller: KiwiAppController, licensed: Boolean) {
 }
 
 private const val AFC_RESULT_VISIBLE_MS = 6_000L
+
+/**
+ * Selettore compatto del raster AM dell'AFC: con la portante entro 200 Hz da un canale del raster
+ * l'AFC sintonizza esattamente il canale.
+ */
+@Composable
+private fun AmRasterSelector(controller: KiwiAppController, enabled: Boolean) {
+    val raster by controller.autoCenterAmRaster.collectAsState()
+    var expanded by remember { mutableStateOf(false) }
+    val tooltip = "Raster AM: in AM l'AFC aggancia la portante al canale più vicino se dista meno di 200 Hz. " +
+        "Automatico: 9 kHz in onde lunghe, 9/10 kHz in onde medie, 5 kHz nelle bande di radiodiffusione in onde corte; " +
+        "fuori da queste bande non aggancia. Attuale: ${raster.label}."
+    Box {
+        AppTooltip(text = tooltip) {
+            Text(
+                "AM ${raster.shortLabel} \u25BE",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(3.dp))
+                    .clickable(enabled = enabled) { expanded = true }
+                    .padding(horizontal = 3.dp, vertical = 1.dp),
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (enabled) GrabberColors.TextSecondary else GrabberColors.TextDisabled,
+                maxLines = 1
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(GrabberColors.SurfaceVariant)
+        ) {
+            AmRaster.entries.forEach { option ->
+                val selected = option == raster
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            option.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) GrabberColors.Primary else GrabberColors.TextPrimary
+                        )
+                    },
+                    onClick = {
+                        controller.setAutoCenterAmRaster(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}

@@ -184,6 +184,7 @@ class DscDecoder(@Suppress("unused") private var params: DigitalModeParams) : Lo
     private var demodulator: FskDemodulator? = null
     private var clock: SyncBitClock? = null
     private val calls = DscCallDecoder()
+    private var scope: FskScopeCollector? = null
     private var metricsCounter = 0
 
     private fun setup(rate: Int) {
@@ -199,14 +200,18 @@ class DscDecoder(@Suppress("unused") private var params: DigitalModeParams) : Lo
         demodulator = demod
         clock = SyncBitClock(demod.samplesPerBit)
         calls.reset()
+        scope = FskScopeCollector(demod.samplesPerBit, rate)
     }
 
     override fun process(samples: FloatArray, count: Int, sampleRate: Int, sink: DecoderSink) {
         if (sampleRate != this.sampleRate || demodulator == null) setup(sampleRate)
         val demod = demodulator ?: return
         val bitClock = clock ?: return
+        val scopeData = scope
         for (i in 0 until count) {
-            val bit = bitClock.process(demod.process(samples[i])) ?: continue
+            val soft = demod.process(samples[i])
+            scopeData?.push(soft, demod.markLevel, demod.spaceLevel)
+            val bit = bitClock.process(soft) ?: continue
             calls.process(bit)?.let { sink.add(describe(it)) }
         }
         metricsCounter += count
@@ -214,12 +219,14 @@ class DscDecoder(@Suppress("unused") private var params: DigitalModeParams) : Lo
             metricsCounter = 0
             sink.metrics { it.copy(level = demod.level.toFloat(), synchronized = demod.hasSignal) }
         }
+        scopeData?.publishIfDue(count, sink)
     }
 
     override fun reset() {
         demodulator?.reset()
         clock?.reset()
         calls.reset()
+        scope?.reset()
     }
 
     override fun updateParams(params: DigitalModeParams): Boolean {

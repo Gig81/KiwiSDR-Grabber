@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Programma di prova della fase 0 del piano dei modi digitali (non è un test automatico e non viene
+ * Programma di prova del protocollo `/EXT` sui ricevitori reali (modi digitali, 1.4.0) (non è un test automatico e non viene
  * distribuito): apre SND, facoltativamente W/F e `/EXT` verso un KiwiSDR, invia i comandi indicati e
  * salva in `shared/build/probe/<data>/` le tracce di protocollo (testo, frame `DAT`, audio WAV).
  *

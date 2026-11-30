@@ -54,6 +54,14 @@ class FskDemodulator(
     /** Livello del segnale FSK rispetto alla potenza totale (0 = solo rumore, 1 = solo toni). */
     val level: Double get() = levelAverage
 
+    /** Quota della potenza nel tono mark all'ultimo campione (0..1), per lo scope. */
+    var markLevel: Double = 0.0
+        private set
+
+    /** Quota della potenza nel tono space all'ultimo campione (0..1), per lo scope. */
+    var spaceLevel: Double = 0.0
+        private set
+
     /** Vero se c'è un segnale FSK riconoscibile. */
     val hasSignal: Boolean get() = levelAverage > SIGNAL_THRESHOLD
 
@@ -94,7 +102,11 @@ class FskDemodulator(
         val meanPower = (powerSum / samplesPerBit).coerceAtLeast(1e-12)
 
         val n = samplesPerBit.toDouble()
-        val toneFraction = ((maxOf(eHi, eLo) * 2.0) / (n * n) / meanPower).coerceIn(0.0, 1.0)
+        val hiFraction = (eHi * 2.0 / (n * n) / meanPower).coerceIn(0.0, 1.0)
+        val loFraction = (eLo * 2.0 / (n * n) / meanPower).coerceIn(0.0, 1.0)
+        markLevel = if (markIsLower) loFraction else hiFraction
+        spaceLevel = if (markIsLower) hiFraction else loFraction
+        val toneFraction = maxOf(hiFraction, loFraction)
         levelAverage += (toneFraction - levelAverage) * LEVEL_SMOOTHING
 
         // AFC: con segnale presente, confronta l'energia sopra e sotto i toni e sposta il centro.
@@ -159,6 +171,8 @@ class FskDemodulator(
         powerSum = 0.0
         levelAverage = 0.0
         afcError = 0.0
+        markLevel = 0.0
+        spaceLevel = 0.0
         centerHz = nominalCenter
         retune()
     }

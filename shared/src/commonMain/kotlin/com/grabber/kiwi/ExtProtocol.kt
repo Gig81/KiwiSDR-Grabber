@@ -7,7 +7,7 @@ import kotlin.math.pow
  * Comandi testuali del WebSocket `/EXT` di KiwiSDR (estensioni con decoder sul server).
  *
  * Reimplementati dal protocollo osservato (sorgenti `extensions/ext.cpp` e client delle estensioni,
- * verificati con le tracce della fase 0): nessun codice KiwiSDR è incluso. La sintonia non passa da
+ * verificati con tracce reali, vedi ARCHITECTURE.md §3.6): nessun codice KiwiSDR è incluso. La sintonia non passa da
  * qui ma dal socket SND ([KiwiProtocol.tune]), come fa il client web.
  */
 object ExtProtocol {
@@ -95,8 +95,17 @@ object ExtProtocol {
         fun start(lpm: Int, phasing: Boolean, autoStop: Boolean) =
             "SET fax_start lpm=$lpm phasing=${if (phasing) 1 else 0} autostop=${if (autoStop) 1 else 0} debug=0"
 
-        /** Correzione dell'inclinazione: spostamento normalizzato (-1…1) della riga. */
-        fun shift(normalized: Double) = "SET fax_shift=${formatDecimal(normalized, 6)}"
+        /**
+         * Allineamento orizzontale una tantum (non una correzione continua dell'inclinazione): il server
+         * scarta una sola volta [normalized] × campioni di una riga, quindi le righe successive si
+         * spostano a sinistra di quella frazione di larghezza. Il client web lo invia con lo
+         * shift-clic sul punto che deve diventare il bordo sinistro (`x / larghezza`, 0 ≤ valore < 1).
+         * Valori fuori intervallo sono ricondotti in [0, 1); 0 non ha effetto sul server.
+         */
+        fun shift(normalized: Double): String {
+            val wrapped = (normalized % 1.0).let { if (it < 0) it + 1.0 else it }
+            return "SET fax_shift=${formatDecimal(wrapped, 6)}"
+        }
         const val STOP = "SET fax_stop"
     }
 
@@ -105,6 +114,7 @@ object ExtProtocol {
         const val EXTENSION = "SSTV"
         const val START = "SET start"
         const val STOP = "SET stop"
+        /** Interrompe l'immagine in corso e torna in attesa di una nuova intestazione VIS. */
         const val RESET = "SET reset"
         fun autoAdjust(enabled: Boolean) = "SET noadj=${if (enabled) 0 else 1}"
     }
@@ -117,6 +127,9 @@ object ExtProtocol {
         const val PASSBAND_LOW = 300
         const val PASSBAND_HIGH = 2600
         fun displayFrequency(khz: Double) = "SET display_freq=${formatDecimal(khz, 2)}"
+
+        /** Chiede la posizione approssimata del ricevitore: risposta `EXT lowres_latlon=[lat,lon]` (solo se configurata). */
+        const val SEND_LOWRES_LATLON = "SET send_lowres_latlon"
     }
 
     /** ALE 2G. La scansione lato server (`SET tune=…,1`) non si usa: risintonizzerebbe la SND senza il controller. */
@@ -126,5 +139,8 @@ object ExtProtocol {
         const val STOP = "SET stop"
         const val PASSBAND_LOW = 600
         const val PASSBAND_HIGH = 2650
+
+        /** Chiave dello stato di attività: `active=<kHz con 2 decimali>` quando c'è segnale ALE, `active=0` dopo 2 s di quiete. */
+        const val ACTIVE_KEY = "active"
     }
 }

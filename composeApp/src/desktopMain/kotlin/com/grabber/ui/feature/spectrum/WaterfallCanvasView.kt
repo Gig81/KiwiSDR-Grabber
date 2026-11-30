@@ -50,6 +50,10 @@ internal fun WaterfallCanvasView(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val currentOnTune by rememberUpdatedState(onTune)
+    // I gestori pointerInput(Unit) restano attivi per tutta la vita del composable: leggono lo span
+    // corrente da qui, altrimenti userebbero quello della prima composizione (bug "torna sulla CB").
+    val currentStartKhz by rememberUpdatedState(startFreqKhz)
+    val currentSpanKhz by rememberUpdatedState(spanKhz)
     val buffer = controller.waterfallBuffer
 
     // Riutilizzo dell'istanza BufferedImage per evitare allocazioni heap a 10 Hz
@@ -99,18 +103,18 @@ internal fun WaterfallCanvasView(
             .border(1.dp, DisplayColors.Border, RoundedCornerShape(3.dp))
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    if (spanKhz > 0 && size.width > 0) {
+                    if (currentSpanKhz > 0 && size.width > 0) {
                         val fraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        val tunedKhz = startFreqKhz + (fraction * spanKhz)
+                        val tunedKhz = currentStartKhz + (fraction * currentSpanKhz)
                         currentOnTune(tunedKhz)
                     }
                 }
             }
             .pointerInput(Unit) {
                 detectDragGestures { change, _ ->
-                    if (spanKhz > 0 && size.width > 0) {
+                    if (currentSpanKhz > 0 && size.width > 0) {
                         val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                        val tunedKhz = startFreqKhz + (fraction * spanKhz)
+                        val tunedKhz = currentStartKhz + (fraction * currentSpanKhz)
                         currentOnTune(tunedKhz)
                     }
                 }

@@ -158,6 +158,20 @@ class DecoderOutputBuffer(
         override fun imageCompleted() = finishImage()
     }
 
+    /**
+     * Ruota a sinistra le righe già ricevute dell'immagine corrente: la colonna a [normalizedX] (0…1)
+     * diventa il bordo sinistro, come fa il client web con l'allineamento del FAX.
+     */
+    fun rotateImageLeft(normalizedX: Double) {
+        val current = image ?: return
+        if (current.rows.isEmpty() || normalizedX <= 0.0 || normalizedX >= 1.0) return
+        val rows = current.rows.map { row ->
+            val offset = (normalizedX * row.size).toInt().coerceIn(0, row.size)
+            if (offset == 0 || offset == row.size) row else IntArray(row.size) { i -> row[(i + offset) % row.size] }
+        }
+        image = current.copy(rows = rows, version = ++imageVersion)
+    }
+
     /** Modo a cui assegnare le immagini create da [DecoderSink.newImage]. */
     fun setImageMode(mode: DigitalMode) {
         image = image?.copy(mode = mode) ?: DecodedImage(mode, 0, emptyList(), "", clock(), ++imageVersion)

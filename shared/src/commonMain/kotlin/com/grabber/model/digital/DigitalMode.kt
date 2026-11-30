@@ -62,6 +62,13 @@ enum class DigitalMode(
         "Chiamate digitali selettive marittime, decodificate nell'app. Solo informativo: non per la sicurezza in mare.");
 
     val isServer: Boolean get() = source == DecoderSource.SERVER
+
+    /**
+     * Il decoder può seguire lo squelch RF: decoder a caratteri senza sincronismo proprio, che sul
+     * rumore producono testo casuale (decoder locali FSK e CW del server). FT8/FT4, WSPR, FAX, SSTV,
+     * HFDL e ALE hanno sincronismo o controllo d'errore propri e pubblicano i risultati in ritardo.
+     */
+    val supportsSquelch: Boolean get() = source == DecoderSource.LOCAL || this == CW
 }
 
 /**

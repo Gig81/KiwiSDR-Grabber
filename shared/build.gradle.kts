@@ -79,7 +79,7 @@ fun configureAndroidLibraryTarget(kmp: org.jetbrains.kotlin.gradle.dsl.KotlinMul
 }
 
 /**
- * Programma di prova del protocollo `/EXT` (fase 0 del piano dei modi digitali): non è un test
+ * Programma di prova del protocollo `/EXT` (verifiche sui ricevitori reali dei modi digitali, 1.4.0): non è un test
  * automatico e non viene distribuito. Esempio: `.\gradlew.bat :shared:extProbe -PprobeArgs="freq=14074 mode=usb ext=FT8 secs=60"`.
  */
 tasks.register<JavaExec>("extProbe") {

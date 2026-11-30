@@ -2,11 +2,13 @@ package com.grabber.decoder.server
 
 import com.grabber.decoder.DecoderSink
 import com.grabber.kiwi.ExtProtocol
+import com.grabber.kiwi.KiwiProtocol
 import com.grabber.kiwi.ext.ExtDataFrame
 import com.grabber.kiwi.ext.ExtMessageParser
 import com.grabber.kiwi.ext.ExtTextMessage
 import com.grabber.model.digital.DigitalMode
 import com.grabber.model.digital.DigitalModeParams
+import com.grabber.model.digital.HfdlParser
 
 /**
  * Adattatore di un'estensione del server: comandi di avvio e arresto e interpretazione dei risultati.
@@ -41,8 +43,8 @@ fun serverSessionFor(
     DigitalMode.CW_SKIMMER -> CwSkimmerSession(params, carrierKhz)
     DigitalMode.FAX -> FaxSession(params)
     DigitalMode.SSTV -> SstvSession(params)
-    DigitalMode.HFDL -> TextStreamSession(DigitalMode.HFDL, listOf(ExtProtocol.Hfdl.START, ExtProtocol.Hfdl.displayFrequency(centerKhz)), listOf(ExtProtocol.Hfdl.STOP))
-    DigitalMode.ALE -> TextStreamSession(DigitalMode.ALE, listOf(ExtProtocol.Ale.START), listOf(ExtProtocol.Ale.STOP))
+    DigitalMode.HFDL -> HfdlSession(centerKhz)
+    DigitalMode.ALE -> AleSession()
     DigitalMode.RTTY, DigitalMode.NAVTEX, DigitalMode.DSC -> null
 }
 
@@ -116,7 +118,7 @@ class CwSession(private val params: DigitalModeParams, private val passbandOffse
         if (!params.cwAutoThreshold) add(ExtProtocol.Cw.threshold(params.cwThresholdDb))
         add(ExtProtocol.Cw.wordSpaceCorrection(params.cwWordSpaceCorrection))
         // cw_wpm reinizializza il decoder e ne azzera l'offset: cw_pboff va sempre inviato per ultimo
-        // (senza, il server non elabora i campioni: verificato nella fase 0).
+        // (senza, il server non elabora i campioni: verificato su un ricevitore reale).
         add(ExtProtocol.Cw.passbandOffset(passbandOffsetHz))
     }
 
@@ -162,6 +164,13 @@ class FaxSession(private val params: DigitalModeParams) : ServerDecoderSession {
     override fun startCommands() = listOf(ExtProtocol.Fax.start(params.faxLpm, params.faxPhasing, params.faxAutoStop))
     override fun stopCommands() = listOf(ExtProtocol.Fax.STOP)
 
+    /**
+     * Allineamento: [normalizedX] (0…1) è il punto dell'immagine che deve diventare il bordo sinistro.
+     * Il server sposta le righe future; quelle già ricevute vanno ruotate dal chiamante.
+     */
+    fun alignCommands(normalizedX: Double): List<String> =
+        if (normalizedX > 0.0 && normalizedX < 1.0) listOf(ExtProtocol.Fax.shift(normalizedX)) else emptyList()
+
     override fun onText(message: ExtTextMessage, sink: DecoderSink, clock: () -> Long) {
         if (message.has("fax_phased")) sink.metrics { it.copy(status = "Fasatura completata") }
         message.value("fax_autostopped")?.let { value ->
@@ -196,6 +205,8 @@ class FaxSession(private val params: DigitalModeParams) : ServerDecoderSession {
 class SstvSession(private val params: DigitalModeParams) : ServerDecoderSession {
     override val mode = DigitalMode.SSTV
     private var modeName: String = ""
+    private var serverStatus: String = ""
+    private var fskId: String = ""
 
     override fun startCommands() = listOf(ExtProtocol.Sstv.START, ExtProtocol.Sstv.autoAdjust(params.sstvAutoAdjust))
     override fun stopCommands() = listOf(ExtProtocol.Sstv.STOP)
@@ -204,15 +215,44 @@ class SstvSession(private val params: DigitalModeParams) : ServerDecoderSession 
     override fun onText(message: ExtTextMessage, sink: DecoderSink, clock: () -> Long) {
         message.decoded("mode_name")?.let { name ->
             modeName = name
-            sink.metrics { it.copy(status = name) }
+            publishStatus(sink)
         }
         message.decoded("new_img")?.let { name ->
             if (name.isNotBlank()) modeName = name
+            // Nuova immagine: l'ID FSK della precedente non vale più.
+            fskId = ""
+            publishStatus(sink)
             sink.newImage(320, modeName.ifBlank { "SSTV" })
         }
-        message.decoded("status")?.let { status -> sink.metrics { it.copy(status = listOf(modeName, status).filter { s -> s.isNotBlank() }.joinToString(" · ")) } }
+        message.decoded("status")?.let { status ->
+            serverStatus = status
+            publishStatus(sink)
+        }
         message.decoded("result")?.let { result -> if (result.isNotBlank()) sink.status(result) }
-        message.decoded("fsk_id")?.let { id -> if (id.isNotBlank()) sink.status("ID FSK: $id") }
+        message.decoded("fsk_id")?.let { id ->
+            fskId = id
+            publishStatus(sink)
+            if (id.isNotBlank()) sink.status("ID FSK: $id")
+        }
+    }
+
+    /** Comando "Reset": come il client web azzera modo, stato e ID FSK e torna in attesa del VIS. */
+    fun resetCommands(sink: DecoderSink): List<String> {
+        modeName = ""
+        fskId = ""
+        serverStatus = "In attesa di una nuova intestazione VIS"
+        publishStatus(sink)
+        return listOf(ExtProtocol.Sstv.RESET)
+    }
+
+    /** Stato in sola lettura: "Modo: Martin 1 · <stato del server> · ID FSK: <id>". */
+    private fun publishStatus(sink: DecoderSink) {
+        val text = listOfNotNull(
+            modeName.takeIf { it.isNotBlank() }?.let { "Modo: $it" },
+            serverStatus.takeIf { it.isNotBlank() },
+            fskId.takeIf { it.isNotBlank() }?.let { "ID FSK: $it" }
+        ).joinToString(" · ")
+        sink.metrics { it.copy(status = text.ifBlank { null }) }
     }
 
     override fun onData(frame: ExtDataFrame, sink: DecoderSink) {
@@ -230,16 +270,59 @@ class SstvSession(private val params: DigitalModeParams) : ServerDecoderSession 
     }
 }
 
-/** Estensioni che producono testo in `chars=` (HFDL, ALE). */
-class TextStreamSession(
-    override val mode: DigitalMode,
-    private val start: List<String>,
-    private val stop: List<String>
-) : ServerDecoderSession {
-    override fun startCommands() = start
-    override fun stopCommands() = stop
+/**
+ * HFDL: ogni `chars=` contiene un messaggio dumphfdl completo su più righe (intestazione, riga
+ * `Uplink`/`Downlink`, campi indentati), raggruppato in un [HfdlMessage]. `lowres_latlon` è la
+ * posizione approssimata del **ricevitore** (non degli aerei), richiesta all'avvio.
+ */
+class HfdlSession(private val centerKhz: Double) : ServerDecoderSession {
+    override val mode = DigitalMode.HFDL
+
+    override fun startCommands() = listOf(
+        ExtProtocol.Hfdl.START,
+        ExtProtocol.Hfdl.displayFrequency(centerKhz),
+        ExtProtocol.Hfdl.SEND_LOWRES_LATLON
+    )
+
+    override fun stopCommands() = listOf(ExtProtocol.Hfdl.STOP)
+
+    override fun onText(message: ExtTextMessage, sink: DecoderSink, clock: () -> Long) {
+        message.decoded("chars")?.let { chars ->
+            val now = clock()
+            HfdlParser.parse(ExtMessageParser.stripMarkup(chars), now).forEach(sink::add)
+        }
+        message.decoded("lowres_latlon")?.let { value ->
+            val position = HfdlParser.parseLowResLatLon(value.trim()) ?: return@let
+            val text = "Posizione del ricevitore (approssimata): ${HfdlParser.formatPosition(position.first, position.second, decimals = 0)}"
+            sink.metrics { it.copy(status = text) }
+        }
+    }
+}
+
+/**
+ * ALE 2G: eventi di testo in `chars=` con data, ora e frequenza; `active=<kHz>` quando il decoder
+ * rileva attività ALE sul canale, `active=0` dopo 2 s di quiete (stato usato dal client web per la scansione).
+ */
+class AleSession : ServerDecoderSession {
+    override val mode = DigitalMode.ALE
+    override fun startCommands() = listOf(ExtProtocol.Ale.START)
+    override fun stopCommands() = listOf(ExtProtocol.Ale.STOP)
 
     override fun onText(message: ExtTextMessage, sink: DecoderSink, clock: () -> Long) {
         message.decoded("chars")?.let { sink.appendText(ExtMessageParser.stripMarkup(it)) }
+        message.value(ExtProtocol.Ale.ACTIVE_KEY)?.let { value ->
+            val status = activeStatus(value) ?: return@let
+            sink.metrics { it.copy(status = status) }
+        }
+    }
+
+    companion object {
+        const val STATUS_QUIET = "Nessuna attività ALE"
+
+        /** Testo dello stato per il valore di `active=` (null se non interpretabile). */
+        fun activeStatus(value: String): String? {
+            val khz = value.trim().toDoubleOrNull() ?: return null
+            return if (khz > 0.0) "Attività ALE su ${KiwiProtocol.formatDecimal(khz, 2).replace('.', ',')} kHz" else STATUS_QUIET
+        }
     }
 }

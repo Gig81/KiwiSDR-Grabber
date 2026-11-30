@@ -41,9 +41,7 @@ fun WaterfallAndSpectrumCard(
     // Calcolo span e limiti frequenza da zoom e frequenza centrale:
     // Rimangono stabili tra i frame W/F, evitando continue ricomposizioni a catena
     val spanKhz = remember(currentZoom) { WaterfallClient.calculateSpanKhz(currentZoom) }
-    val halfSpan = spanKhz / 2.0
-    val maxStart = (WaterfallClient.TOTAL_SPECTRUM_KHZ - spanKhz).coerceAtLeast(0.0)
-    val startFreqKhz = (waterfallCenterFreqKhz - halfSpan).coerceIn(0.0, maxStart)
+    val startFreqKhz = WaterfallClient.visibleStartKhz(currentZoom, waterfallCenterFreqKhz)
     val stopFreqKhz = (startFreqKhz + spanKhz).coerceAtMost(WaterfallClient.TOTAL_SPECTRUM_KHZ)
 
     Card(

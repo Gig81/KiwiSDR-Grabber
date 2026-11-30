@@ -19,7 +19,7 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-/** Origine di una sintonia: l'AFC agisce solo su [USER_TYPED] e [WATERFALL_CLICK] (decisione D9). */
+/** Origine di una sintonia: l'AFC agisce solo su [USER_TYPED] e [WATERFALL_CLICK] (mai su preferiti, passi, scansioni o correzioni AFC). */
 enum class TuneSource { USER_TYPED, WATERFALL_CLICK, PRESET, STEP, SCAN, AFC, OTHER }
 
 /** Esito dell'ultima correzione AFC, mostrato nella console. */
@@ -28,7 +28,9 @@ data class AutoCenterResult(
     /** Correzione applicata (o stimata) in Hz. */
     val offsetHz: Double? = null,
     val fromWaterfall: Boolean = false,
-    val atMillis: Long
+    val atMillis: Long,
+    /** Passo del raster AM (kHz) a cui è stata agganciata la portante, null se non agganciata. */
+    val rasterKhz: Int? = null
 ) {
     enum class Outcome(val label: String) {
         APPLIED("corretto"),
@@ -50,7 +52,7 @@ data class AfcContext(
 )
 
 /**
- * Autocentraggio one-shot dopo una sintonia dell'utente (§7 del piano): attesa dell'assestamento,
+ * Autocentraggio one-shot dopo una sintonia dell'utente (vedi ARCHITECTURE.md §4.6.1): attesa dell'assestamento,
  * misura sullo spettro W/F (stima grossolana e ampia) e/o sull'audio (stima fine entro la banda),
  * correzione con [applyCorrection] e al massimo una rifinitura. Una nuova sintonia annulla la misura.
  */
@@ -60,6 +62,8 @@ class AutoCenterCoordinator(
     private val context: () -> AfcContext,
     private val latestWaterfall: () -> WaterfallFrame?,
     private val applyCorrection: (newFrequencyKhz: Double) -> Unit,
+    /** Raster dei canali AM a cui agganciare la portante misurata. */
+    private val amRaster: () -> AmRaster = { AmRaster.OFF },
     private val clock: () -> Long = System::currentTimeMillis,
     private val settleMs: Long = SETTLE_MS,
     private val measureMs: Long = MEASURE_MS
@@ -137,6 +141,19 @@ class AutoCenterCoordinator(
             publish(AutoCenterResult.Outcome.OUT_OF_RANGE, offset, fromWaterfall)
             return
         }
+        // AM: portante vicina a un canale del raster → si sintonizza esattamente il canale.
+        val snap = if (plan.kind == Plan.Kind.CARRIER) AmRasterSnapper.snap(ctx.frequencyKhz * 1000.0 + offset, amRaster()) else null
+        if (snap != null) {
+            val snappedOffset = snap.carrierHz - ctx.frequencyKhz * 1000.0
+            if (abs(snappedOffset) < AmRasterSnapper.MIN_CORRECTION_HZ) {
+                publish(AutoCenterResult.Outcome.CENTERED, snappedOffset, fromWaterfall, snap.stepKhz)
+                return
+            }
+            AppLogger.debug(TAG, "AFC: portante agganciata al raster di ${snap.stepKhz} kHz (${snappedOffset.roundToLong()} Hz)")
+            applyCorrection(snap.carrierHz / 1000.0)
+            publish(AutoCenterResult.Outcome.APPLIED, snappedOffset, fromWaterfall, snap.stepKhz)
+            return
+        }
         if (abs(offset) < plan.minCorrectionHz) {
             publish(AutoCenterResult.Outcome.CENTERED, offset, fromWaterfall)
             return
@@ -150,8 +167,8 @@ class AutoCenterCoordinator(
         if (refinementAllowed && fromWaterfall && plan.useAudio) runMeasurement(refinementAllowed = false)
     }
 
-    private fun publish(outcome: AutoCenterResult.Outcome, offset: Double? = null, fromWaterfall: Boolean = false) {
-        _lastResult.value = AutoCenterResult(outcome, offset, fromWaterfall, clock())
+    private fun publish(outcome: AutoCenterResult.Outcome, offset: Double? = null, fromWaterfall: Boolean = false, rasterKhz: Int? = null) {
+        _lastResult.value = AutoCenterResult(outcome, offset, fromWaterfall, clock(), rasterKhz)
     }
 
     /**
@@ -232,4 +249,61 @@ class AutoCenterCoordinator(
 fun afcFskParameters(mode: DigitalMode?, rttyCenter: Int, rttyShift: Int): Pair<Int, Int> = when (mode) {
     DigitalMode.NAVTEX, DigitalMode.DSC -> DigitalModeCatalog.SITOR_CENTER_HZ to DigitalModeCatalog.SITOR_SHIFT_HZ
     else -> rttyCenter to rttyShift
+}
+
+/**
+ * Raster dei canali AM a cui l'AFC aggancia la portante misurata. [AUTO] sceglie il passo per
+ * banda: 9 kHz in onde lunghe, 9 o 10 kHz in onde medie (regioni ITU 1/3 e 2, vince il canale più
+ * vicino), 5 kHz nelle bande di radiodiffusione in onde corte; fuori da queste bande non aggancia.
+ */
+enum class AmRaster(val label: String, val shortLabel: String, val stepKhz: Int?) {
+    OFF("Nessun raster", "no", null),
+    AUTO("Automatico per banda", "auto", null),
+    KHZ_1("1 kHz", "1k", 1),
+    KHZ_5("5 kHz", "5k", 5),
+    KHZ_9("9 kHz", "9k", 9),
+    KHZ_10("10 kHz", "10k", 10);
+
+    companion object {
+        fun fromName(name: String?): AmRaster = entries.firstOrNull { it.name == name } ?: AUTO
+    }
+}
+
+/** Aggancio della portante AM al raster dei canali, solo se la misura cade vicino a un canale. */
+object AmRasterSnapper {
+    /** Distanza massima della portante misurata dal canale per agganciarla. */
+    const val TOLERANCE_HZ = 200.0
+    /** Sotto questa differenza dalla frequenza corrente il segnale è già sul canale. */
+    const val MIN_CORRECTION_HZ = 1.0
+
+    data class Snap(val carrierHz: Double, val stepKhz: Int)
+
+    /** Bande di radiodiffusione in onde corte (kHz, Radio Regulations ITU, incluse le tropicali). */
+    private val SHORTWAVE_BROADCAST_KHZ = listOf(
+        2300.0..2495.0, 3200.0..3400.0, 3900.0..4000.0, 4750.0..5060.0, 5900.0..6200.0,
+        7200.0..7450.0, 9400.0..9900.0, 11600.0..12100.0, 13570.0..13870.0, 15100.0..15800.0,
+        17480.0..17900.0, 18900.0..19020.0, 21450.0..21850.0, 25670.0..26100.0
+    )
+
+    /** Passi del raster (kHz) da provare per una portante a [frequencyKhz]. */
+    fun stepsFor(raster: AmRaster, frequencyKhz: Double): List<Int> {
+        raster.stepKhz?.let { return listOf(it) }
+        if (raster != AmRaster.AUTO) return emptyList()
+        return when {
+            frequencyKhz in 148.5..283.5 -> listOf(9)
+            frequencyKhz in 520.0..1710.0 -> listOf(9, 10)
+            SHORTWAVE_BROADCAST_KHZ.any { frequencyKhz in it } -> listOf(5)
+            else -> emptyList()
+        }
+    }
+
+    /** Canale più vicino a [carrierHz] entro [TOLERANCE_HZ], o null se non c'è o il raster è spento. */
+    fun snap(carrierHz: Double, raster: AmRaster): Snap? =
+        stepsFor(raster, carrierHz / 1000.0)
+            .map { step ->
+                val stepHz = step * 1000.0
+                Snap(kotlin.math.round(carrierHz / stepHz) * stepHz, step)
+            }
+            .filter { abs(it.carrierHz - carrierHz) <= TOLERANCE_HZ }
+            .minByOrNull { abs(it.carrierHz - carrierHz) }
 }

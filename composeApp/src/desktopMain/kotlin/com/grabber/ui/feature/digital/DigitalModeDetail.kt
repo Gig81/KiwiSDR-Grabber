@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import com.grabber.model.digital.DigitalModeAvailability
 import com.grabber.model.digital.DigitalModeCatalog
 import com.grabber.model.digital.DigitalModeParams
 import com.grabber.model.digital.DigitalPreset
+import com.grabber.model.digital.DigitalSlotTiming
 import com.grabber.ui.designsystem.AppMenuButton
 import com.grabber.ui.designsystem.AppNotice
 import com.grabber.ui.designsystem.AppPanel
@@ -44,6 +46,8 @@ import com.grabber.ui.designsystem.PrimaryButton
 import com.grabber.ui.designsystem.SecondaryButton
 import com.grabber.ui.designsystem.StatusBadge
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** Dettagli del modo scelto: intestazione con stato, frequenze note, parametri, comandi e uscita. */
 @Composable
@@ -59,6 +63,8 @@ internal fun DigitalModeDetail(
     val currentMode by controller.currentMode.collectAsState()
     val passband by controller.currentPassband.collectAsState()
     val appLimit by controller.receiverAppConnectionLimit.collectAsState()
+    val squelchOpen by controller.squelchGateOpen.collectAsState()
+    val squelchThreshold by controller.squelchThresholdDbm.collectAsState()
     val isActive = decoderState.activeMode == mode
     val presets = remember(mode) { DigitalModeCatalog.presets(mode) }
     var preset by remember(mode) { mutableStateOf(presets.firstOrNull()) }
@@ -101,16 +107,11 @@ internal fun DigitalModeDetail(
             }
             Box(modifier = Modifier.weight(1f))
             if (!isActive) {
+                // Avvia sulla frequenza corrente: per spostarsi su una frequenza nota c'è "Sintonizza".
                 PrimaryButton(
                     text = "Avvia",
-                    onClick = { controller.startDigitalDecoder(mode, tuneForMode = true, presetKhz = current?.frequencyKhz) },
+                    onClick = { controller.startDigitalDecoder(mode, adaptTuning = true) },
                     icon = Icons.Default.PlayArrow,
-                    size = ControlSize.Dense,
-                    enabled = availability?.isAvailable != false
-                )
-                SecondaryButton(
-                    text = "Avvia qui",
-                    onClick = { controller.startDigitalDecoder(mode, tuneForMode = false) },
                     size = ControlSize.Dense,
                     enabled = availability?.isAvailable != false
                 )
@@ -127,7 +128,13 @@ internal fun DigitalModeDetail(
             SecondaryButton("Salva", onClick = { controller.saveDecodedOutput() }, icon = Icons.Default.Save, size = ControlSize.Dense)
         }
 
-        DigitalModeParamsPanel(mode = mode, params = params, onChange = controller::updateDigitalModeParams)
+        DigitalModeParamsPanel(
+            mode = mode,
+            params = params,
+            onChange = controller::updateDigitalModeParams,
+            isActive = isActive && decoderState is DecoderState.Running,
+            onSstvReset = controller::resetSstvDecoder
+        )
 
         // Avvisi: non disponibile, rifiuti del ricevitore, sintonia non adatta.
         availability?.reason?.let { AppNotice(it, GrabberColors.Warning, Icons.Default.Info) }
@@ -153,7 +160,7 @@ internal fun DigitalModeDetail(
                         }
                         SecondaryButton(
                             text = "Riprova",
-                            onClick = { controller.startDigitalDecoder(mode, tuneForMode = false) },
+                            onClick = { controller.startDigitalDecoder(mode, adaptTuning = false) },
                             icon = Icons.Default.Refresh,
                             size = ControlSize.Dense
                         )
@@ -161,6 +168,13 @@ internal fun DigitalModeDetail(
                 }
                 is DecoderState.Error -> AppNotice(state.message, GrabberColors.Warning, Icons.Default.Warning)
                 else -> Unit
+            }
+            if (mode.supportsSquelch && params.squelchEnabled && !squelchOpen) {
+                AppNotice(
+                    "Squelch chiuso (soglia ${squelchThreshold.roundToInt()} dBm): decodifica in pausa fino al prossimo segnale.",
+                    GrabberColors.TextSecondary,
+                    Icons.Default.Info
+                )
             }
             if (!compatible) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,11 +190,40 @@ internal fun DigitalModeDetail(
         }
 
         DecoderIndicators(metrics = metrics, visible = isActive)
+        if (isActive && decoderState is DecoderState.Running) SlotCountdown(mode)
 
         val outputModifier = Modifier.fillMaxWidth().weight(1f)
         when (mode.output) {
             DecoderOutputKind.IMAGE -> DecoderImageOutput(controller, mode, isActive, outputModifier)
             else -> DecoderItemsOutput(controller, mode, params, isActive, outputModifier)
         }
+    }
+}
+
+/**
+ * Tempo al prossimo slot UTC per FT8 (15 s), FT4 (7,5 s) e WSPR (2 minuti, minuti pari):
+ * aggiornato una volta al secondo, solo per i modi a slot.
+ */
+@Composable
+private fun SlotCountdown(mode: DigitalMode) {
+    val cycle = when (mode) {
+        DigitalMode.FT8 -> "cicli di 15 s UTC"
+        DigitalMode.FT4 -> "cicli di 7,5 s UTC"
+        DigitalMode.WSPR -> "cicli di 2 min UTC, minuti pari"
+        else -> return
+    }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(mode) {
+        while (true) {
+            now = System.currentTimeMillis()
+            // Allineato al cambio di secondo, così il conto non salta valori.
+            delay(1_000L - now % 1_000L)
+        }
+    }
+    val remaining = DigitalSlotTiming.millisToNextSlot(mode, now) ?: return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Prossimo slot tra", fontSize = 10.sp, color = GrabberColors.TextSecondary)
+        Text(DigitalSlotTiming.formatCountdown(remaining), fontSize = 11.sp, color = GrabberColors.TextPrimary)
+        Text("($cycle)", fontSize = 10.sp, color = GrabberColors.TextSecondary)
     }
 }

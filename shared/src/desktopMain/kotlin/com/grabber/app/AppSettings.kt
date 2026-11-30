@@ -103,6 +103,8 @@ data class SettingsData(
     val lastDigitalModeName: String? = null,
     // Autocentraggio (AFC): spento finché l'utente non lo attiva
     val autoCenterEnabled: Boolean = false,
+    // Raster AM dell'AFC (nome di AmRaster): automatico per banda, conta solo con l'AFC acceso
+    val autoCenterAmRasterName: String = AmRaster.AUTO.name,
     // Riconoscimento automatico del modo: suggerimento, avvio automatico dei soli decoder locali
     val modeRecognitionEnabled: Boolean = false,
     val modeRecognitionAutoStart: Boolean = false,
@@ -617,6 +619,10 @@ class AppSettings(
 
     fun setAutoCenterEnabled(enabled: Boolean) {
         updateAndSave { it.copy(autoCenterEnabled = enabled) }
+    }
+
+    fun setAutoCenterAmRaster(raster: AmRaster) {
+        updateAndSave { it.copy(autoCenterAmRasterName = raster.name) }
     }
 
     fun setModeRecognition(enabled: Boolean, autoStart: Boolean) {

@@ -40,7 +40,8 @@ class RttyDecoder(private var params: FskParams) : LocalDecoder {
     private var sampleRate = 0
     private var demodulator: FskDemodulator? = null
     private var bits: AsyncBitDecoder? = null
-    private val ita2 = Ita2Decoder()
+    private val ita2 = Ita2Decoder(params.alphabet)
+    private var scope: FskScopeCollector? = null
     private var throttle = MetricsThrottle(6000)
     private var recentFrames = 0
     private var recentErrors = 0
@@ -53,6 +54,8 @@ class RttyDecoder(private var params: FskParams) : LocalDecoder {
         demodulator = demod
         bits = AsyncBitDecoder(demod.samplesPerBit, dataBits = 5, stopBits = p.framing.stopBits)
         ita2.reset()
+        ita2.variant = p.alphabet
+        scope = FskScopeCollector(demod.samplesPerBit, rate)
         throttle = MetricsThrottle(rate / 2)
     }
 
@@ -60,8 +63,10 @@ class RttyDecoder(private var params: FskParams) : LocalDecoder {
         if (sampleRate != this.sampleRate || demodulator == null) setup(sampleRate)
         val demod = demodulator ?: return
         val decoder = bits ?: return
+        val scopeData = scope
         for (i in 0 until count) {
             val soft = demod.process(samples[i])
+            scopeData?.push(soft, demod.markLevel, demod.spaceLevel)
             val frame = decoder.process(soft) ?: continue
             squelchOpen = if (squelchOpen) demod.level > SQUELCH_CLOSE else demod.level > SQUELCH_OPEN
             if (!squelchOpen) continue
@@ -83,16 +88,24 @@ class RttyDecoder(private var params: FskParams) : LocalDecoder {
             recentFrames = 0
             recentErrors = 0
         }
+        scopeData?.publishIfDue(count, sink)
     }
 
     override fun reset() {
         demodulator?.reset()
         bits?.reset()
         ita2.reset()
+        scope?.reset()
     }
 
     override fun updateParams(params: DigitalModeParams): Boolean {
         if (params.rtty == this.params) return true
+        // Il solo cambio di tabella ITA2 non richiede di rifare demodulatore e sincronismo.
+        if (params.rtty.copy(alphabet = this.params.alphabet) == this.params) {
+            this.params = params.rtty
+            ita2.variant = params.rtty.alphabet
+            return true
+        }
         this.params = params.rtty
         if (sampleRate > 0) setup(sampleRate)
         return true
@@ -117,6 +130,7 @@ class NavtexDecoder(private var params: DigitalModeParams) : LocalDecoder {
     private var clock: SyncBitClock? = null
     private val sitor = SitorBDecoder()
     private val assembler = NavtexMessageAssembler()
+    private var scope: FskScopeCollector? = null
     private var throttle = MetricsThrottle(6000)
     private val seenIds = HashMap<String, Long>()
     private var lastErrors = 0L
@@ -136,6 +150,7 @@ class NavtexDecoder(private var params: DigitalModeParams) : LocalDecoder {
         clock = SyncBitClock(demod.samplesPerBit)
         sitor.reset()
         assembler.reset()
+        scope = FskScopeCollector(demod.samplesPerBit, rate)
         throttle = MetricsThrottle(rate / 2)
     }
 
@@ -143,8 +158,10 @@ class NavtexDecoder(private var params: DigitalModeParams) : LocalDecoder {
         if (sampleRate != this.sampleRate || demodulator == null) setup(sampleRate)
         val demod = demodulator ?: return
         val bitClock = clock ?: return
+        val scopeData = scope
         for (i in 0 until count) {
             val soft = demod.process(samples[i])
+            scopeData?.push(soft, demod.markLevel, demod.spaceLevel)
             val bit = bitClock.process(soft) ?: continue
             val char = sitor.process(bit) ?: continue
             assembler.process(char)?.let { publish(it, sink) }
@@ -169,6 +186,7 @@ class NavtexDecoder(private var params: DigitalModeParams) : LocalDecoder {
                 )
             }
         }
+        scopeData?.publishIfDue(count, sink)
     }
 
     private fun publish(raw: NavtexMessageAssembler.RawMessage, sink: DecoderSink) {
@@ -198,6 +216,7 @@ class NavtexDecoder(private var params: DigitalModeParams) : LocalDecoder {
         demodulator?.reset()
         clock?.reset()
         sitor.reset()
+        scope?.reset()
     }
 
     override fun updateParams(params: DigitalModeParams): Boolean {

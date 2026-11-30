@@ -118,7 +118,8 @@ class KiwiAppController(
         isAuthenticated = client.isAuthenticated,
         sessionToken = { client.sessionToken.value },
         carrierKhz = ::currentCarrierKhz,
-        localDecoders = localDecoderFactory
+        localDecoders = localDecoderFactory,
+        squelchOpen = { squelch.isGateOpen.value }
     )
 
     private val decodedOutputStore = DecodedOutputStore { recorder.baseDirectory }
@@ -131,7 +132,8 @@ class KiwiAppController(
         onDeliveryFailure = { _connectionNotifications.tryEmit(it) }
     )
 
-    private val classifier = ModeClassifier()
+    // Con la prova dei decoder locali (conferma del suggerimento FSK/NAVTEX/DSC).
+    private val classifier = ModeClassifier(trialFactory = localDecoderFactory)
     private val _modeSuggestion = MutableStateFlow<ModeSuggestion?>(null)
 
     /** Modo suggerito dall'analisi dell'audio (null se nessun candidato o riconoscimento spento). */
@@ -148,7 +150,8 @@ class KiwiAppController(
             AfcContext(client.currentMode.value, client.currentFrequencyKhz.value, client.currentPassband.value, active, fskCenter, fskShift)
         },
         latestWaterfall = { waterfallClient.latestFrame.value },
-        applyCorrection = { applyTuning(it, client.currentMode.value, source = TuneSource.AFC) }
+        applyCorrection = { applyTuning(it, client.currentMode.value, source = TuneSource.AFC) },
+        amRaster = { AmRaster.fromName(appSettings.settings.value.autoCenterAmRasterName) }
     )
 
     private val alerts = QsoAlertCoordinator(
@@ -615,6 +618,16 @@ class KiwiAppController(
         return KiwiProtocol.carrierFrequencyKhz(currentMode.value, currentFrequencyKhz.value, passband.lowCut, passband.highCut)
     }
 
+    /**
+     * Sintonia sulla stessa frequenza e nello stesso modo di un utente del ricevitore (lista utenti o
+     * storico). La frequenza di `user_cb` è già quella mostrata (in CW il server riporta portante +
+     * centro banda, verificato dal vivo), quindi si usa così com'è. Il codice modo del server viene
+     * ricondotto al modo dell'app ([ModulationMode.fromKiwiCode]); senza equivalente (es. IQ) resta
+     * quello corrente.
+     */
+    fun tuneToReceiverUser(frequencyKhz: Double, kiwiModeCode: String) =
+        tune(frequencyKhz, ModulationMode.fromKiwiCode(kiwiModeCode))
+
     /** Sintonia immediata da click o trascinamento sul waterfall o sullo spettro. */
     fun tuneFromWaterfall(freqKhz: Double) = tune(freqKhz, currentMode.value, TuneSource.WATERFALL_CLICK)
 
@@ -1037,11 +1050,12 @@ class KiwiAppController(
     // ── Modi digitali (funzione avanzata) ────────────────────────
 
     /**
-     * Avvia il decoder di [mode] (ferma quello in corso e un'eventuale scansione). Con [tuneForMode]
-     * applica modo e banda passante richiesti, alla frequenza [presetKhz] (frequenza pubblicata) o,
-     * se assente, a quella corrente.
+     * Avvia il decoder di [mode] (ferma quello in corso e un'eventuale scansione) sulla frequenza
+     * corrente: l'avvio non cambia mai frequenza (per quella c'è [tuneForDigitalMode], pulsante
+     * "Sintonizza"). Con [adaptTuning], se modo o banda passante non vanno bene per [mode], li adatta
+     * lasciando invariata la frequenza mostrata.
      */
-    fun startDigitalDecoder(mode: DigitalMode, tuneForMode: Boolean, presetKhz: Double? = null) {
+    fun startDigitalDecoder(mode: DigitalMode, adaptTuning: Boolean) {
         val availability = digitalModes.value.firstOrNull { it.mode == mode }
         val problem = when {
             !hasAdvancedFeatures() -> "I modi digitali richiedono l'attivazione della licenza."
@@ -1056,8 +1070,8 @@ class KiwiAppController(
         connectionResume.forgetScan()
         scanner.stop()
         val params = appSettings.settings.value.digitalModeParams
-        val published = presetKhz ?: publishedFrequencyFor(mode)
-        if (tuneForMode) applyDigitalTuning(DigitalModeCatalog.tuningFor(mode, published, params))
+        val published = publishedFrequencyFor(mode)
+        if (adaptTuning && !isTuningCompatible(mode)) applyDigitalTuning(DigitalModeCatalog.tuningFor(mode, published, params))
         appSettings.setLastDigitalMode(mode)
         AppLogger.info(TAG, "Avvio decoder ${mode.displayName} a ${"%.3f".format(java.util.Locale.US, published)} kHz")
         decoders.start(mode, params, published)
@@ -1111,31 +1125,53 @@ class KiwiAppController(
         if (!classifier.process(samples, count, frame.sampleRate)) return
         val suggestion = classifier.suggestion
         _modeSuggestion.value = suggestion
-        if (suggestion != null) AppLogger.debug(TAG, "Riconoscimento: ${suggestion.label} ${suggestion.percent}% ${suggestion.detail}")
+        if (suggestion != null) AppLogger.debug(TAG, "Riconoscimento: ${suggestion.headline} ${suggestion.percent}% ${suggestion.detail}")
         maybeAutoStart(suggestion)
     }
 
-    /** D3: avvio automatico solo dei decoder locali e solo con confidenza ≥ 90 %, se nessun decoder è attivo. */
+    /** Avvio automatico solo dei decoder locali e solo con confidenza ≥ 90 %, se nessun decoder è attivo. */
     private fun maybeAutoStart(suggestion: ModeSuggestion?) {
         val mode = suggestion?.mode ?: return
         val settings = appSettings.settings.value
         if (!settings.modeRecognitionAutoStart || mode.isServer || suggestion.confidence < AUTO_START_CONFIDENCE) return
         if (decoders.currentMode != null) return
         if (mode == DigitalMode.RTTY) {
-            val shift = suggestion.fskShiftHz
-            val preset = when (shift) {
-                170 -> FskPreset.HAM
-                450 -> FskPreset.DWD
-                else -> null
-            }
-            val rtty = preset?.let { FskParams.forPreset(it) }
-                ?: settings.digitalModeParams.rtty.copy(preset = FskPreset.CUSTOM, shiftHz = shift ?: settings.digitalModeParams.rtty.shiftHz)
-            val center = suggestion.audioCenterHz?.toInt() ?: rtty.centerHz
-            appSettings.setDigitalModeParams(settings.digitalModeParams.copy(rtty = rtty.copy(centerHz = center)))
+            appSettings.setDigitalModeParams(settings.digitalModeParams.copy(rtty = recognizedFskParams(suggestion, settings.digitalModeParams.rtty)))
         }
         AppLogger.info(TAG, "Avvio automatico del decoder ${mode.displayName} (${suggestion.percent}%)")
         _connectionNotifications.tryEmit("Riconosciuto ${mode.displayName} (${suggestion.percent}%): decoder avviato.")
-        startDigitalDecoder(mode, tuneForMode = false)
+        startDigitalDecoder(mode, adaptTuning = false)
+    }
+
+    /** Pulsante "Avvia" del riconoscimento: avvia il decoder suggerito con i parametri FSK stimati. */
+    fun startSuggestedDecoder() {
+        val suggestion = _modeSuggestion.value ?: return
+        val mode = suggestion.mode ?: return
+        if (mode == DigitalMode.RTTY) {
+            val params = appSettings.settings.value.digitalModeParams
+            appSettings.setDigitalModeParams(params.copy(rtty = recognizedFskParams(suggestion, params.rtty)))
+        }
+        startDigitalDecoder(mode, adaptTuning = false)
+    }
+
+    /**
+     * Parametri RTTY dal riconoscimento: shift, velocità e inversione stimati (l'inversione solo se trovata
+     * dal decoder in prova); il preset resta se i valori coincidono, altrimenti diventa personalizzato.
+     */
+    private fun recognizedFskParams(suggestion: ModeSuggestion, current: FskParams): FskParams {
+        val shift = suggestion.fskShiftHz ?: current.shiftHz
+        val baud = suggestion.fskBaud
+        val preset = when {
+            shift == 170 && (baud == null || baud == 45.45) -> FskPreset.HAM
+            shift == 450 && (baud == null || baud == 50.0) -> FskPreset.DWD
+            else -> null
+        }
+        val base = preset?.let { FskParams.forPreset(it) }
+            ?: current.copy(preset = FskPreset.CUSTOM, shiftHz = shift, baud = baud ?: current.baud)
+        val inverted = suggestion.fskInverted ?: base.inverted
+        val center = suggestion.audioCenterHz?.toInt() ?: base.centerHz
+        val params = base.copy(inverted = inverted, centerHz = center)
+        return if (inverted != base.inverted) params.copy(preset = FskPreset.CUSTOM) else params
     }
 
     fun setModeRecognition(enabled: Boolean, autoStart: Boolean) {
@@ -1185,6 +1221,19 @@ class KiwiAppController(
         if (!enabled) autoCenter.cancel()
     }
 
+    /** Raster AM a cui l'AFC aggancia la portante (automatico per banda di default). */
+    val autoCenterAmRaster: StateFlow<AmRaster> = appSettings.settings
+        .map { AmRaster.fromName(it.autoCenterAmRasterName) }
+        .stateIn(scope, SharingStarted.Eagerly, AmRaster.fromName(appSettings.settings.value.autoCenterAmRasterName))
+
+    fun setAutoCenterAmRaster(raster: AmRaster) {
+        if (!hasAdvancedFeatures()) {
+            _connectionNotifications.tryEmit("L'autocentraggio richiede l'attivazione della licenza.")
+            return
+        }
+        appSettings.setAutoCenterAmRaster(raster)
+    }
+
     /** Vero se modo e banda correnti vanno bene per [mode]. */
     fun isTuningCompatible(mode: DigitalMode): Boolean =
         DigitalModeCatalog.isTuningCompatible(mode, currentMode.value, currentPassband.value, appSettings.settings.value.digitalModeParams)
@@ -1198,6 +1247,18 @@ class KiwiAppController(
     }
 
     fun clearDecodedOutput() = decoders.clear()
+
+    /** FAX in ricezione: allinea l'immagine portando la colonna [normalizedX] (0…1) al bordo sinistro. */
+    fun alignFaxImage(normalizedX: Double) {
+        if (!hasAdvancedFeatures()) return
+        decoders.alignFaxImage(normalizedX)
+    }
+
+    /** SSTV: interrompe l'immagine in corso e torna in attesa di una nuova intestazione VIS. */
+    fun resetSstvDecoder() {
+        if (!hasAdvancedFeatures()) return
+        decoders.resetSstv()
+    }
 
     /** Salva testo o immagine del decoder attivo; restituisce il percorso, null se non c'è nulla da salvare. */
     fun saveDecodedOutput(): String? {
@@ -1221,7 +1282,7 @@ class KiwiAppController(
     val decodedOutputDirectory: File get() = decodedOutputStore.directory
 
     /**
-     * Limite delle connessioni per le app raggiunto (D8): solo su richiesta dell'utente chiude il
+     * Limite delle connessioni per le app raggiunto: solo su richiesta dell'utente chiude il
      * waterfall e riprova ad aprire il decoder. Il waterfall si riapre con il pulsante esistente.
      */
     fun freeConnectionForDecoder() {

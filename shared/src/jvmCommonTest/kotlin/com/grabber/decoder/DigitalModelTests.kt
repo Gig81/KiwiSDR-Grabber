@@ -19,7 +19,7 @@ class DigitalModelTests {
 
     @Test
     fun cwShowsTheSignalFrequencyLikeTheWebClient() {
-        // D5: frequenza mostrata = portante + centro banda (500 Hz con la banda predefinita).
+        // CW: frequenza mostrata = portante + centro banda (500 Hz con la banda predefinita).
         assertEquals("SET mod=cw low_cut=300 high_cut=700 freq=7029.500", KiwiProtocol.tune(ModulationMode.CW, 7030.0))
         assertEquals("SET mod=cw low_cut=365 high_cut=635 freq=517.500", KiwiProtocol.tune(ModulationMode.CW, 518.0, 365, 635))
         assertEquals("SET mod=usb low_cut=100 high_cut=3100 freq=7074.000", KiwiProtocol.tune(ModulationMode.USB, 7074.0, 100, 3100))

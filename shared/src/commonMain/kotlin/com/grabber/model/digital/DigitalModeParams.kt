@@ -19,6 +19,17 @@ enum class FskPreset(val label: String) {
 }
 
 /**
+ * Tabella delle cifre e dei segni ITA2 (le lettere sono uguali): [US_TTY] è quella dei radioamatori
+ * statunitensi ($, !, &, #, ;, campanello su S), [INTERNATIONAL] la variante ITU (', +, =, campanello
+ * su J), usata dalle stazioni meteo e commerciali.
+ */
+@Serializable
+enum class Ita2Variant(val label: String) {
+    US_TTY("US-TTY"),
+    INTERNATIONAL("ITA2 internazionale")
+}
+
+/**
  * Parametri RTTY/FSK. [inverted] scambia mark e space: senza inversione mark è il tono più alto
  * (in CW/USB la frequenza RF più alta), come nelle emissioni radioamatoriali.
  * [centerHz] è il centro audio del segnale, dove cade la frequenza mostrata.
@@ -30,7 +41,9 @@ data class FskParams(
     val baud: Double = 45.45,
     val inverted: Boolean = false,
     val framing: FskFraming = FskFraming.STOP_1_5,
-    val centerHz: Int = 1000
+    val centerHz: Int = 1000,
+    /** Tabella delle cifre ITA2 (US-TTY o internazionale). */
+    val alphabet: Ita2Variant = Ita2Variant.US_TTY
 ) {
     fun normalized(): FskParams = copy(
         shiftHz = shiftHz.coerceIn(MIN_SHIFT_HZ, MAX_SHIFT_HZ),
@@ -47,9 +60,10 @@ data class FskParams(
         const val MAX_CENTER_HZ = 2500
 
         fun forPreset(preset: FskPreset, current: FskParams = FskParams()): FskParams = when (preset) {
-            FskPreset.HAM -> FskParams(FskPreset.HAM, 170, 45.45, false, FskFraming.STOP_1_5, 1000)
+            FskPreset.HAM -> FskParams(FskPreset.HAM, 170, 45.45, false, FskFraming.STOP_1_5, 1000, Ita2Variant.US_TTY)
             // DWD: mark sul tono basso (verificato sulla registrazione di 10100,8 kHz e nei menu del client web).
-            FskPreset.DWD -> FskParams(FskPreset.DWD, 450, 50.0, true, FskFraming.STOP_1_5, 1000)
+            // Le stazioni meteo usano la tabella ITA2 internazionale (es. "=" a fine bollettino).
+            FskPreset.DWD -> FskParams(FskPreset.DWD, 450, 50.0, true, FskFraming.STOP_1_5, 1000, Ita2Variant.INTERNATIONAL)
             FskPreset.CUSTOM -> current.copy(preset = FskPreset.CUSTOM)
         }
     }
@@ -82,7 +96,12 @@ data class DigitalModeParams(
     val navtexStations: String = "",
     /** NAVTEX: tipi di messaggio (lettera B2) da mostrare, vuoto = tutti. */
     val navtexTypes: String = "",
-    val navtexDiscardDuplicates: Boolean = true
+    val navtexDiscardDuplicates: Boolean = true,
+    /**
+     * Decoder che seguono lo squelch ([DigitalMode.supportsSquelch]): decodificano solo con il gate RF
+     * aperto (soglia e hang time dello squelch esistente), così il rumore non produce testo.
+     */
+    val squelchEnabled: Boolean = false
 ) {
     fun normalized(): DigitalModeParams = copy(
         cwWpm = cwWpm.coerceIn(5, 60),

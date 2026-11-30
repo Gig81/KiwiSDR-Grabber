@@ -435,6 +435,14 @@ class MobileAppController(
 
     fun tuneFromWaterfall(freqKhz: Double) = tune(freqKhz)
 
+    /**
+     * Stessa frequenza e stesso modo di un utente del ricevitore. La frequenza di `user_cb` è già
+     * quella mostrata; il codice modo del server (es. `usn`, `nbfm`) viene ricondotto al modo dell'app,
+     * e senza equivalente (es. IQ) resta quello corrente.
+     */
+    fun tuneToReceiverUser(frequencyKhz: Double, kiwiModeCode: String) =
+        tune(frequencyKhz, ModulationMode.fromKiwiCode(kiwiModeCode))
+
     fun setWaterfallCenterFrequency(cfKhz: Double) {
         if (waterfall.autoFollow.value) waterfall.setAutoFollow(false, currentFrequencyKhz.value)
         waterfall.setCenterFrequency(cfKhz)

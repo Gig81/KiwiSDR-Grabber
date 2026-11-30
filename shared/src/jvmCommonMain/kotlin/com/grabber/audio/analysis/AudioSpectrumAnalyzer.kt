@@ -27,6 +27,14 @@ class AudioSpectrumAnalyzer(
     private val cosTable = DoubleArray(size / 2) { cos(2 * PI * it / size) }
     private val sinTable = DoubleArray(size / 2) { -sin(2 * PI * it / size) }
 
+    /**
+     * Chiamato a ogni blocco FFT con la potenza istantanea per bin (array riusato, da non conservare) e
+     * l'indice, nel [push] corrente, del campione successivo all'ultimo del blocco. Serve al riconoscimento
+     * del modo per l'andamento nel tempo (sincronismo FT8/FT4/WSPR).
+     */
+    var blockListener: ((power: DoubleArray, endIndex: Int) -> Unit)? = null
+    private var instant = DoubleArray(0)
+
     /** Numero di blocchi FFT accumulati dall'ultimo [reset]. */
     var blocks: Int = 0
         private set
@@ -48,7 +56,7 @@ class AudioSpectrumAnalyzer(
         for (i in 0 until count) {
             input[filled++] = samples[i]
             if (filled == size) {
-                transform()
+                transform(i + 1)
                 // Sovrapposizione del 50 %: la seconda metà diventa l'inizio del blocco successivo.
                 input.copyInto(input, 0, size / 2, size)
                 filled = size / 2
@@ -64,7 +72,7 @@ class AudioSpectrumAnalyzer(
 
     val binHz: Double get() = sampleRate.toDouble() / size
 
-    private fun transform() {
+    private fun transform(endIndex: Int) {
         for (i in 0 until size) {
             re[i] = input[i] * window[i]
             im[i] = 0.0
@@ -75,6 +83,11 @@ class AudioSpectrumAnalyzer(
         for (k in averaged.indices) {
             val p = re[k] * re[k] + im[k] * im[k]
             averaged[k] += (p - averaged[k]) * weight
+        }
+        blockListener?.let { listener ->
+            if (instant.size != averaged.size) instant = DoubleArray(averaged.size)
+            for (k in instant.indices) instant[k] = re[k] * re[k] + im[k] * im[k]
+            listener(instant, endIndex)
         }
     }
 

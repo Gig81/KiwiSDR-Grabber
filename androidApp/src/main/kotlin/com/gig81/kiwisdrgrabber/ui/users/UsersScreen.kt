@@ -27,7 +27,6 @@ import com.gig81.kiwisdrgrabber.ui.components.formatFrequencyKhz
 import com.gig81.kiwisdrgrabber.ui.theme.KiwiColors
 import com.grabber.mobile.MobileAppController
 import com.grabber.model.ConnectionState
-import com.grabber.model.ModulationMode
 
 /** Utenti connessi in tempo reale (da `user_cb`); solo vista live, nessuno storico. */
 @Composable
@@ -73,10 +72,7 @@ fun UsersScreen(controller: MobileAppController) {
                         )
                     }
                     // Tocco sulla frequenza: sintonizza sulla stessa frequenza e modo dell'utente.
-                    TextButton(onClick = {
-                        val mode = ModulationMode.entries.find { it.code.equals(user.mode, ignoreCase = true) }
-                        controller.tune(frequencyKhz, mode)
-                    }) {
+                    TextButton(onClick = { controller.tuneToReceiverUser(frequencyKhz, user.mode) }) {
                         Text("${formatFrequencyKhz(frequencyKhz)} kHz")
                     }
                 }

@@ -70,9 +70,16 @@ Verifiche manuali da eseguire su Windows con licenza attiva e un KiwiSDR raggiun
 12. HFDL (es. 8942, 11384 kHz) e ALE 2G: messaggi ed eventi leggibili, confronto con il client web. Nella fase 0 HFDL non ha prodotto messaggi in due prove da 2 minuti (protocollo verificato, `EXT ready`, ma nessun traffico ricevuto): da verificare.
 13. DSC su 2187,5 o 8414,5 kHz: chiamate con MMSI e categoria, avviso "solo informativo" visibile (verificato solo con segnali sintetici).
 14. Telegram: parola chiave presente in un messaggio NAVTEX o RTTY → una sola notifica, nessun duplicato, limite di 30 s per parola rispettato.
-15. Sintonia CW (D5), anche su Android: stessa frequenza digitata nell'app e nel client web → stesso tono a 500 Hz; etichette DX CW centrate; sintonia dalla scheda Utenti su un utente in CW corretta.
+15. Sintonia CW, anche su Android: stessa frequenza digitata nell'app e nel client web → stesso tono a 500 Hz; etichette DX CW centrate; sintonia dalla scheda Utenti su un utente in CW corretta.
 16. Licenza: senza attivazione la scheda è coperta, l'interruttore AFC disattivato e il controller rifiuta avvio dei decoder, AFC, riconoscimento e notifiche.
-17. Layout alla dimensione minima (960×640): riga AFC visibile senza tagliare gli slider della console; scheda in tema chiaro e scuro.
+17. Layout alla dimensione minima (960×640): riga AFC visibile senza tagliare gli slider della console, anche con il selettore del raster AM accanto a "Centraggio automatico"; scheda in tema chiaro e scuro.
+18. Tabelle FT8/FT4 e WSPR: un clic sull'intestazione ordina in modo crescente (▲), il secondo decrescente (▼), il terzo torna all'ordine di arrivo; con un ordinamento attivo lo scorrimento automatico è sospeso. "Prossimo slot tra …" coerente con i cicli UTC (15 s FT8, 7,5 s FT4, 2 minuti pari WSPR).
+19. Immagini FAX e SSTV: zoom con "−", "+", "Adatta" e "1:1", con scorrimento nelle due direzioni. FAX: "Allinea", poi clic sul bordo della carta → margine allineato, anche sulle righe già ricevute. SSTV: "Reset" durante una ricezione → "In attesa di una nuova intestazione VIS"; riga con modo e ID FSK.
+20. HFDL: un messaggio per voce (Uplink/Downlink, volo, posizione), espandibile; posizione approssimata del ricevitore mostrata come stato. ALE 2G: "Attività ALE su … kHz", poi "Nessuna attività ALE" dopo la quiete.
+21. Decoder locali: scope mark/space leggibile su RTTY DWD, NAVTEX e DSC, senza rallentare la scheda; RTTY DWD con la tabella "ITA2 internazionale" (segni come "=" corretti).
+22. AFC con raster AM "Automatico per banda": clic vicino a una stazione in onde medie o corte → sintonia esatta sul canale (esito con "· 9k", "· 10k" o "· 5k"); nelle bande radioamatoriali nessun aggancio.
+23. Riconoscimento: SSTV dall'intestazione VIS con il nome del modo; FT8/FT4/WSPR dal sincronismo con i cicli UTC; velocità FSK stimata nel suggerimento; esito del decoder in prova ("confermato dal decoder in prova" o "il decoder in prova non trova testo valido").
+24. Squelch RF dei decoder CW, RTTY, NAVTEX e DSC: con la soglia sopra il rumore nessun testo tra le trasmissioni e "decodifica in pausa"; "Avvia" non cambia la frequenza.
 
 ### Collaudo funzionale della 1.3.0
 

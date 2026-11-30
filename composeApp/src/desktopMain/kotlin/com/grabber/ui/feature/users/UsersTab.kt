@@ -49,7 +49,7 @@ fun UsersTab(
     var showDeleteLogsDialog by remember { mutableStateOf(false) }
     var showClearAllLogsDialog by remember { mutableStateOf(false) }
 
-    /** Il modo riportato dal server (es. "usb") viene applicato solo se corrisponde a un modo noto. */
+    /** Storico: frequenza mostrata e nome del modo salvati dall'app (es. "USB"), applicato se noto. */
     fun tuneTo(frequencyKhz: Double, modeName: String) {
         val mode = ModulationMode.entries.firstOrNull { it.name == modeName.uppercase(Locale.US) }
         controller.tune(frequencyKhz, mode)
@@ -97,7 +97,7 @@ fun UsersTab(
             LiveUsersPanel(
                 isConnected = connectionState is ConnectionState.Connected,
                 activeUsers = activeUsers,
-                onTuneToUser = ::tuneTo,
+                onTuneToUser = controller::tuneToReceiverUser,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
             // Alto quanto il contenuto: tutto lo spazio restante va alla lista degli utenti.

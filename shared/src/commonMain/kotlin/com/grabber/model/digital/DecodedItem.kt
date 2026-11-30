@@ -132,8 +132,30 @@ data class DecoderMetrics(
     val errorPercent: Int? = null,
     val synchronized: Boolean? = null,
     /** Stato testuale del decoder (es. "in attesa del ciclo", "fasato", nome del modo SSTV). */
-    val status: String? = null
+    val status: String? = null,
+    /** Scope mark/space semplificato dei decoder FSK locali (RTTY, NAVTEX, DSC); null negli altri. */
+    val scope: FskScope? = null
 )
+
+/**
+ * Scope mark/space semplificato: [trace] è l'uscita recente del discriminatore, dalla più vecchia alla
+ * più recente, in -1..1 (+1 = mark, -1 = space), mediata su un quarto di bit; [markLevel] e
+ * [spaceLevel] sono la quota massima della potenza in ciascun tono nell'ultimo intervallo (0..1).
+ * Con un buon segnale la traccia è un'onda quadra tra ±1 e i due livelli sono alti; con il solo rumore
+ * la traccia è confusa vicino allo zero. Aggiornato al massimo [MAX_UPDATES_PER_SECOND] volte al secondo,
+ * con al massimo [MAX_POINTS] punti.
+ */
+data class FskScope(
+    val trace: List<Float>,
+    val markLevel: Float,
+    val spaceLevel: Float
+) {
+    companion object {
+        const val MAX_POINTS = 96
+        const val POINTS_PER_BIT = 4
+        const val MAX_UPDATES_PER_SECOND = 8
+    }
+}
 
 /** Immagine in costruzione (FAX in scala di grigi, SSTV RGB). Le righe sono pixel ARGB. */
 data class DecodedImage(

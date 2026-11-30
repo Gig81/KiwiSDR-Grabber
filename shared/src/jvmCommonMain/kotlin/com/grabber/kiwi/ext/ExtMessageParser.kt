@@ -16,7 +16,7 @@ class ExtDataFrame(val command: Int, val payload: ByteArray)
 /**
  * Decodifica dei messaggi del WebSocket `/EXT`, senza stato e senza I/O.
  *
- * Formati verificati con le tracce della fase 0 (KiwiSDR v1.902): i frame sono binari con prefisso
+ * Formati verificati con tracce reali (KiwiSDR v1.902, novembre 2026): i frame sono binari con prefisso
  * di 3 byte e uno spazio; `MSG`/`EXT` contengono coppie `chiave=valore` separate da spazi, con i
  * valori di testo percent-encoded; `DAT` ha un byte di comando seguito dal payload.
  */

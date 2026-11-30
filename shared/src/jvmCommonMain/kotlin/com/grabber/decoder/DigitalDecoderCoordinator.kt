@@ -1,7 +1,9 @@
 package com.grabber.decoder
 
 import com.grabber.app.AppLogger
+import com.grabber.decoder.server.FaxSession
 import com.grabber.decoder.server.ServerDecoderSession
+import com.grabber.decoder.server.SstvSession
 import com.grabber.decoder.server.serverSessionFor
 import com.grabber.kiwi.ext.ExtConnectionState
 import com.grabber.kiwi.ext.ExtEvent
@@ -25,6 +27,12 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
+/** Sink usato con lo squelch chiuso: scarta il testo decodificato e lascia passare stato e metriche. */
+private class SquelchedTextSink(private val target: DecoderSink) : DecoderSink by target {
+    override fun appendText(text: String) = Unit
+    override fun add(item: DecodedItem) = Unit
+}
+
 /** Elemento appena completato da un decoder, con il modo che l'ha prodotto. */
 data class DecodedEvent(val mode: DigitalMode, val item: DecodedItem)
 
@@ -43,6 +51,8 @@ class DigitalDecoderCoordinator(
     private val sessionToken: () -> Long?,
     private val carrierKhz: () -> Double,
     private val localDecoders: LocalDecoderFactory,
+    /** Gate RF dello squelch (aperto anche durante l'hang time); usato se [DigitalModeParams.squelchEnabled]. */
+    private val squelchOpen: () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private companion object {
@@ -149,6 +159,28 @@ class DigitalDecoderCoordinator(
         publish()
     }
 
+    /**
+     * FAX attivo e in ricezione: la colonna a [normalizedX] (0…1) diventa il bordo sinistro. Il server
+     * sposta le righe future (`fax_shift`), le righe già ricevute sono ruotate qui.
+     */
+    fun alignFaxImage(normalizedX: Double) = scope.launch(dispatcher) {
+        val session = serverSession as? FaxSession ?: return@launch
+        if (_state.value !is DecoderState.Running) return@launch
+        val commands = session.alignCommands(normalizedX)
+        if (commands.isEmpty()) return@launch
+        commands.forEach(extensionClient::send)
+        buffer.rotateImageLeft(normalizedX)
+        publish()
+    }
+
+    /** SSTV attivo: interrompe l'immagine in corso e torna in attesa di una nuova intestazione VIS. */
+    fun resetSstv() = scope.launch(dispatcher) {
+        val session = serverSession as? SstvSession ?: return@launch
+        if (_state.value !is DecoderState.Running) return@launch
+        session.resetCommands(buffer.sink).forEach(extensionClient::send)
+        publish()
+    }
+
     /** Riprova dopo un rifiuto (es. dopo aver liberato una connessione chiudendo il waterfall). */
     fun retry() = scope.launch(dispatcher) {
         val session = serverSession ?: return@launch
@@ -166,6 +198,9 @@ class DigitalDecoderCoordinator(
      */
     fun onAudio(frame: AudioFrame) {
         val decoder = localDecoder ?: return
+        // Squelch chiuso: il frame non arriva al decoder. lastSequence resta fermo, così alla
+        // riapertura il salto di sequenza fa ripartire il decoder da zero (niente bit del rumore).
+        if (isMutedBySquelch(decoder.mode)) return
         val samples = frame.pcmBytes.size / 2
         if (floatBuffer.size < samples) floatBuffer = FloatArray(samples)
         val pcm = frame.pcmBytes
@@ -192,6 +227,10 @@ class DigitalDecoderCoordinator(
     fun onAudioGap() = scope.launch(dispatcher) { localDecoder?.reset() }
 
     val isLocalDecoderActive: Boolean get() = localDecoder != null
+
+    /** Vero se il decoder di [mode] deve tacere perché lo squelch RF è chiuso. */
+    private fun isMutedBySquelch(mode: DigitalMode): Boolean =
+        params.squelchEnabled && mode.supportsSquelch && !squelchOpen()
 
     private fun openExtension(session: ServerDecoderSession) {
         val token = sessionToken()
@@ -221,7 +260,11 @@ class DigitalDecoderCoordinator(
         val session = serverSession ?: return@launch
         try {
             when (event) {
-                is ExtEvent.Text -> session.onText(event.message, buffer.sink, clock)
+                is ExtEvent.Text -> {
+                    // Squelch chiuso: si scarta il testo decodificato, non le metriche (WPM, apprendimento).
+                    val sink = if (isMutedBySquelch(session.mode)) SquelchedTextSink(buffer.sink) else buffer.sink
+                    session.onText(event.message, sink, clock)
+                }
                 is ExtEvent.Data -> session.onData(event.frame, buffer.sink)
             }
         } catch (e: Exception) {

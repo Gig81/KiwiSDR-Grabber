@@ -22,7 +22,7 @@ import com.grabber.ui.designsystem.FeatureLockedOverlay
 /**
  * Scheda "Modi digitali": a sinistra l'elenco dei modi raggruppati per sorgente (server, app) con
  * disponibilità e stato, a destra intestazione, impostazioni e uscita del modo scelto.
- * Tutta la funzione richiede la licenza (decisione D1): senza attivazione la scheda è coperta.
+ * Tutta la funzione richiede la licenza: senza attivazione la scheda è coperta.
  */
 @Composable
 fun DigitalModesTab(

@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Verifica dei decoder locali su registrazioni WAV reali (fase 5), fuori dai test automatici.
+ * Verifica dei decoder locali su registrazioni WAV reali, fuori dai test automatici.
  * Avvio: `.\gradlew.bat :shared:extProbe -PprobeMain=com.grabber.probe.FskWavCheckKt -PprobeArgs="navtex <file.wav>"`
  * Modi: `navtex`, `navtexraw` (flusso di caratteri), `rtty <centro> <shift> <baud> <inv 0/1> <stop>`.
  */

@@ -88,7 +88,7 @@ Quando l'utente trasmette con la propria radio e contemporaneamente ascolta il p
 
 #### 7. Decodifica dei modi digitali
 
-**Stato: implementata nella 1.4.0 (soluzione b, decoder del server via `/EXT`, più RTTY/FSK, NAVTEX e DSC decodificati nell'app, riconoscimento automatico del modo e AFC).** Piano e verifiche: [PIANO_DECODIFICA_MODI_DIGITALI.md](./PIANO_DECODIFICA_MODI_DIGITALI.md).
+**Stato: implementata nella 1.4.0 (soluzione b, decoder del server via `/EXT`, più RTTY/FSK, NAVTEX e DSC decodificati nell'app, riconoscimento automatico del modo e AFC).** Architettura e decisioni: [ARCHITECTURE.md §4.6.1](../ARCHITECTURE.md#461-modi-digitali-algoritmi-comportamento-e-decisioni); collaudi ancora da fare: [TODO_COLLAUDI.md](./TODO_COLLAUDI.md).
 
 Decodificare i modi digitali (es. FT8/FT4, WSPR, RTTY, PSK31, CW, fax meteo, SSTV).
 
@@ -118,13 +118,18 @@ Possibili strade, dalla più semplice:
 
 Proposta: partire da (a) per la massima copertura dei modi con poco lavoro, poi valutare (b) per FT8/WSPR/CW/FAX/SSTV mostrati direttamente nell'app. Da chiarire con gli utenti quali modi interessano davvero.
 
-**In pianificazione:** scelta la soluzione (b), con decodifica locale di FSK e NAVTEX, riconoscimento automatico del modo e autocentraggio del segnale. Piano: [PIANO_DECODIFICA_MODI_DIGITALI.md](./PIANO_DECODIFICA_MODI_DIGITALI.md).
+**Scelta:** soluzione (b), con decodifica locale di FSK e NAVTEX, riconoscimento automatico del modo e autocentraggio del segnale (AFC).
 
-## BUG/AGGIUNTE DA SISTEMARE
-- se clicco sul waterfall in alto mi riporta sempre sulle bande CB anche se sono in 40 metri o in altre frequenze, a volte anche digitando una frequenza l'audio cambiava ma il waterfall continuava a mostrare i preferiti dell banda precedente.
-- usare lo squelch (già esistente) nei modi digitali, altrimenti decodifica anche il rumore, o almeno ci prova.
-- non spostarsi di frequenza quando si avvia la decodifica dei modi digitali, ma solo quando si preme su Sintonizza.
-- quando si clicca su un nome nella lista utenti, sintonizzarsi sulla stessa frequenza e modo dell'utente cliccato.
+### Bug e aggiunte da sistemare
+
+- **Waterfall che torna sulla banda CB:** cliccando nella parte alta del waterfall l'app riporta sempre sulle bande CB, anche quando si è in 40 m o su altre frequenze. A volte, anche digitando una frequenza, l'audio cambia ma il waterfall continua a mostrare i preferiti della banda precedente.
+  - **Corretto:** waterfall e righello calcolavano la frequenza del clic con lo span della prima visualizzazione (gestori `pointerInput(Unit)` senza `rememberUpdatedState`). Con "Insegui VFO" spento il waterfall ora si ricentra quando la frequenza sintonizzata esce dall'intervallo mostrato.
+- **Squelch nei modi digitali:** usare lo squelch esistente anche durante la decodifica dei modi digitali; oggi il decoder prova a decodificare anche il rumore.
+  - **Implementata:** casella "Squelch RF" nei parametri di CW, RTTY, NAVTEX e DSC (spenta di default), con soglia e hang time dello squelch della console. Con lo squelch chiuso i decoder locali non ricevono audio (e ripartono da zero alla riapertura) e il testo del CW del server viene scartato; la scheda mostra "decodifica in pausa". FT8/FT4, WSPR, FAX, SSTV, HFDL e ALE hanno sincronismo o controllo d'errore propri e pubblicano in ritardo rispetto al segnale, quindi non lo usano.
+- **Niente cambio di frequenza all'avvio della decodifica:** avviando la decodifica di un modo digitale la frequenza non deve cambiare; la sintonia deve spostarsi solo premendo "Sintonizza".
+  - **Implementata:** "Avvia" parte sulla frequenza corrente e adatta solo modo e banda passante se non sono compatibili; il pulsante "Avvia qui" è stato tolto perché ora coincide con "Avvia".
+- **Sintonia dalla lista utenti:** cliccando su un nome nella lista utenti, sintonizzarsi sulla stessa frequenza e nello stesso modo dell'utente selezionato.
+  - **Implementata:** tutta la riga dell'utente è cliccabile (tranne la propria sessione). I codici modo del server (`usn`, `lsn`, `cwn`, `nbfm`, `nnfm`, `sam`, `drm`…) vengono ricondotti a USB, LSB, CW, NFM e AM: prima con questi codici restava il modo corrente. La stessa mappatura vale su Android.
 
 
 ## English
@@ -215,7 +220,7 @@ When users transmit with their own radio while listening to their own signal thr
 
 #### 7. Digital mode decoding
 
-**Status: implemented in 1.4.0 (route b, server decoders via `/EXT`, plus RTTY/FSK, NAVTEX and DSC decoded in the app, automatic mode recognition and AFC).** Plan and checks: [PIANO_DECODIFICA_MODI_DIGITALI.md](./PIANO_DECODIFICA_MODI_DIGITALI.md).
+**Status: implemented in 1.4.0 (route b, server decoders via `/EXT`, plus RTTY/FSK, NAVTEX and DSC decoded in the app, automatic mode recognition and AFC).** Architecture and decisions: [ARCHITECTURE.md §4.6.1](../ARCHITECTURE.md#461-modi-digitali-algoritmi-comportamento-e-decisioni); tests still to run: [TODO_COLLAUDI.md](./TODO_COLLAUDI.md).
 
 Decode digital modes (e.g. FT8/FT4, WSPR, RTTY, PSK31, CW, weather fax, SSTV).
 
@@ -244,3 +249,16 @@ Possible routes, simplest first:
 **c) Decoders built into the app.** The most expensive route. WSJT-X, JTDX, MSHV and fldigi are GPL-3: their code cannot be embedded in a PolyForm Noncommercial app. [ft8_lib](https://github.com/kgoba/ft8_lib/blob/master/LICENSE) is MIT, so compatible (only its notice in the third-party notices), but it is native C to integrate. Only sensible for a few simple modes (e.g. CW, RTTY).
 
 Proposal: start with (a) for the widest mode coverage with little work, then consider (b) to show FT8/WSPR/CW/FAX/SSTV directly in the app. Ask users which modes they actually need.
+
+**Chosen:** route (b), with local FSK and NAVTEX decoding, automatic mode recognition and automatic signal centring (AFC).
+
+### Bugs and additions to fix
+
+- **Waterfall jumping back to the CB band:** clicking the top part of the waterfall always brings the app back to the CB bands, even when tuned to 40 m or other frequencies. Sometimes, even when typing a frequency, the audio changes but the waterfall keeps showing the favorites of the previous band.
+  - **Fixed:** the waterfall and the ruler computed the clicked frequency with the span of the first view (`pointerInput(Unit)` handlers without `rememberUpdatedState`). With "Insegui VFO" (Follow VFO) off, the waterfall now recentres when the tuned frequency leaves the shown range.
+- **Squelch for digital modes:** also apply the existing squelch while decoding digital modes; today the decoder tries to decode noise as well.
+  - **Implemented:** "Squelch RF" box in the CW, RTTY, NAVTEX and DSC parameters (off by default), using the console squelch threshold and hang time. While the squelch is closed the local decoders get no audio (and restart from scratch when it reopens) and the server CW text is dropped; the tab shows "decodifica in pausa" (decoding paused). FT8/FT4, WSPR, FAX, SSTV, HFDL and ALE have their own sync or error checking and publish after the signal, so they do not use it.
+- **No frequency change when decoding starts:** starting a digital mode decoder must not change the frequency; tuning should only move when "Sintonizza" (Tune) is pressed.
+  - **Implemented:** "Avvia" (Start) runs on the current frequency and only adjusts mode and passband when they do not fit; the "Avvia qui" (Start here) button was removed because it is now the same as "Avvia".
+- **Tuning from the user list:** clicking a name in the user list should tune to the same frequency and mode as that user.
+  - **Implemented:** the whole user row is clickable (except your own session). Server mode codes (`usn`, `lsn`, `cwn`, `nbfm`, `nnfm`, `sam`, `drm`…) map to USB, LSB, CW, NFM and AM: with these codes the current mode used to be kept. The same mapping applies on Android.

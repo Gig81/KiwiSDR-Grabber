@@ -25,15 +25,28 @@ import com.grabber.model.digital.DigitalModeParams
 import com.grabber.model.digital.FskFraming
 import com.grabber.model.digital.FskParams
 import com.grabber.model.digital.FskPreset
+import com.grabber.model.digital.Ita2Variant
 import com.grabber.ui.designsystem.AppCheckbox
 import com.grabber.ui.designsystem.AppMenuButton
 import com.grabber.ui.designsystem.CompactTextField
 import com.grabber.ui.designsystem.ControlSize
 import com.grabber.ui.designsystem.GrabberColors
+import com.grabber.ui.designsystem.SecondaryButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.RestartAlt
 
-/** Parametri del modo (tabella §5.2 del piano), salvati subito e applicati al decoder attivo. */
+/**
+ * Parametri del modo (parametri esposti per ciascun modo, vedi ARCHITECTURE.md §4.6.1), salvati subito e applicati al decoder attivo.
+ * [isActive] vale per i comandi immediati (es. "Reset" SSTV), possibili solo con il decoder in ascolto.
+ */
 @Composable
-internal fun DigitalModeParamsPanel(mode: DigitalMode, params: DigitalModeParams, onChange: (DigitalModeParams) -> Unit) {
+internal fun DigitalModeParamsPanel(
+    mode: DigitalMode,
+    params: DigitalModeParams,
+    onChange: (DigitalModeParams) -> Unit,
+    isActive: Boolean = false,
+    onSstvReset: () -> Unit = {}
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -77,10 +90,19 @@ internal fun DigitalModeParamsPanel(mode: DigitalMode, params: DigitalModeParams
                 Check("Fasatura", params.faxPhasing) { onChange(params.copy(faxPhasing = it)) }
                 Check("Arresto automatico", params.faxAutoStop) { onChange(params.copy(faxAutoStop = it)) }
                 Check("Salva automaticamente", params.faxAutoSave) { onChange(params.copy(faxAutoSave = it)) }
+                // fax_shift del server è un allineamento una tantum, comandato dal display ("Allinea").
+                Hint("Margine storto: \"Allinea\" sull'immagine")
             }
             DigitalMode.SSTV -> {
                 Check("Correzione automatica inclinazione", params.sstvAutoAdjust) { onChange(params.copy(sstvAutoAdjust = it)) }
                 Check("Salva automaticamente", params.sstvAutoSave) { onChange(params.copy(sstvAutoSave = it)) }
+                SecondaryButton(
+                    text = "Reset",
+                    onClick = onSstvReset,
+                    icon = Icons.Default.RestartAlt,
+                    size = ControlSize.Dense,
+                    enabled = isActive
+                )
             }
             DigitalMode.RTTY -> FskParamsRow(params.rtty) { onChange(params.copy(rtty = it)) }
             DigitalMode.NAVTEX -> {
@@ -90,8 +112,12 @@ internal fun DigitalModeParamsPanel(mode: DigitalMode, params: DigitalModeParams
                 Check("Scarta duplicati", params.navtexDiscardDuplicates) { onChange(params.copy(navtexDiscardDuplicates = it)) }
             }
             DigitalMode.DSC -> Hint("170 Hz · 100 Bd · solo informativo, non per la sicurezza della vita in mare")
-            DigitalMode.HFDL -> Hint("Messaggi dumphfdl del server")
+            DigitalMode.HFDL -> Hint("Messaggi dumphfdl del server, uno per voce (Uplink/Downlink): clic per le righe complete")
             DigitalMode.ALE -> Hint("Eventi ALE 2G; la scansione del server non viene usata")
+        }
+        // Soglia e hang time sono quelli dello squelch della console.
+        if (mode.supportsSquelch) {
+            Check("Squelch RF", params.squelchEnabled) { onChange(params.copy(squelchEnabled = it)) }
         }
     }
 }
@@ -113,6 +139,14 @@ private fun FskParamsRow(rtty: FskParams, onChange: (FskParams) -> Unit) {
         options = FskFraming.entries,
         label = FskFraming::label,
         onSelect = { onChange(rtty.copy(framing = it, preset = FskPreset.CUSTOM)) },
+        size = ControlSize.Dense
+    )
+    // Tabella delle cifre ITA2: cambia solo la decodifica dei segni, il preset resta quello scelto.
+    AppMenuButton(
+        selected = rtty.alphabet,
+        options = Ita2Variant.entries,
+        label = Ita2Variant::label,
+        onSelect = { onChange(rtty.copy(alphabet = it)) },
         size = ControlSize.Dense
     )
     Check("Invertito", rtty.inverted) { onChange(rtty.copy(inverted = it, preset = if (rtty.preset == FskPreset.CUSTOM) FskPreset.CUSTOM else rtty.preset)) }
